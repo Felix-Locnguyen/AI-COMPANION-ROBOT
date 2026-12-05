@@ -1,0 +1,81 @@
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.config import get_settings
+from app.db.seed import seed_all
+from app.db.session import get_db
+from app.main import app
+from app.models import Base
+from app.services.providers import factory
+from app.services.providers.base import AIProvider, AIResult
+
+
+def _test_database_url() -> str:
+    """Đổi tên database trong DATABASE_URL → AI-COMPANION-ROBOT_test."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if url:
+        return url
+    return get_settings().database_url.rsplit("/", 1)[0] + "/AI-COMPANION-ROBOT_test"
+
+
+@pytest.fixture(scope="session")
+def test_engine():
+    engine = create_engine(_test_database_url())
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture()
+def db(test_engine):
+    """Schema sạch + seed dữ liệu mặc định cho mỗi test."""
+    Base.metadata.drop_all(test_engine)
+    Base.metadata.create_all(test_engine)
+    session = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)()
+    seed_all(session)
+    yield session
+    session.close()
+
+
+@pytest.fixture()
+def client(db):
+    def override_get_db():
+        yield db
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+class FakeProvider(AIProvider):
+    """Provider giả: ghi nhận từng lần gọi, trả kết quả dựng sẵn hoặc ném lỗi."""
+
+    def __init__(self, reply="Xin chào!", post_expression="happy", error=None):
+        self.reply = reply
+        self.post_expression = post_expression
+        self.error = error
+        self.calls = []
+
+    async def generate(self, model, system_prompt, history, temperature):
+        self.calls.append({
+            "model": model,
+            "system_prompt": system_prompt,
+            "history": history,
+            "temperature": temperature,
+        })
+        if self.error is not None:
+            raise self.error
+        return AIResult(reply=self.reply, post_expression=self.post_expression,
+                        input_tokens=10, output_tokens=5)
+
+
+@pytest.fixture()
+def fake_ai(monkeypatch):
+    fake = FakeProvider()
+    monkeypatch.setattr(factory, "get_provider", lambda name: fake)
+    return fake

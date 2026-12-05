@@ -1,0 +1,65 @@
+import json
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_chain, wait_fixed
+
+
+@dataclass
+class AIResult:
+    reply: str
+    post_expression: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class ProviderError(Exception):
+    """Lỗi khi gọi AI. retryable=True thì thử lại sau 1, 2, 4 giây."""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+VALID_EXPRESSIONS = ("idle", "happy", "surprised")
+
+
+def parse_ai_reply(raw: str) -> tuple[str, str]:
+    """Ép JSON {reply, postExpression}; postExpression lạ thì dùng idle."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ProviderError(f"AI trả về không phải JSON hợp lệ: {e}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("reply"), str):
+        raise ProviderError("JSON phải có trường reply dạng chuỗi")
+    expr = data.get("postExpression")
+    if expr not in VALID_EXPRESSIONS:
+        expr = "idle"
+    return data["reply"], expr
+
+
+def _is_retryable(e: BaseException) -> bool:
+    return isinstance(e, ProviderError) and e.retryable
+
+
+def retrying() -> AsyncRetrying:
+    """Tối đa 4 lần thử, chờ 1 → 2 → 4 giây giữa các lần."""
+    return AsyncRetrying(
+        retry=retry_if_exception(_is_retryable),
+        wait=wait_chain(wait_fixed(1), wait_fixed(2), wait_fixed(4)),
+        stop=stop_after_attempt(4),
+        reraise=True,
+    )
+
+
+class AIProvider(ABC):
+    @abstractmethod
+    async def generate(
+        self,
+        model: str,
+        system_prompt: str,
+        history: list[dict[str, str]],
+        temperature: float,
+    ) -> AIResult:
+        """Trả lời một lượt. history là [{"role": "user"|"assistant", "content": ...}]
+        và luôn kết thúc bằng tin nhắn user hiện tại. Ném ProviderError nếu lỗi."""

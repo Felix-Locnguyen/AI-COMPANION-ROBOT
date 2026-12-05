@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api import chat as chat_api
 from app.core.config import get_settings
 from app.core.errors import ModelUnavailableError, NotFoundError
 
@@ -26,3 +27,6 @@ async def not_found_handler(request: Request, exc: NotFoundError):
 @app.exception_handler(ModelUnavailableError)
 async def model_unavailable_handler(request: Request, exc: ModelUnavailableError):
     return JSONResponse(status_code=400, content={"detail": exc.detail})
+
+
+app.include_router(chat_api.router, prefix="/api", tags=["chat"])
