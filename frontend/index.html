@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trình giả lập Robot Đồng hành AI 3D • SIM-01</title>
+  <!-- Google Fonts: Space Grotesk, Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS (build) -->
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="flex flex-col lg:flex-row h-screen w-screen overflow-hidden select-none">
+
+  <!-- ===================================================================== -->
+  <!-- LEFT PANEL (~62%): 3D HARDWARE SIMULATION VIEWPORT                    -->
+  <!-- ===================================================================== -->
+  <section id="viewport-wrapper" class="relative w-full lg:w-[62%] h-[56vh] lg:h-full bg-slateLab-950 border-b lg:border-b-0 lg:border-r border-slateLab-700 overflow-hidden flex flex-col">
+    
+    <!-- Minimal Top Header (No Status / Yaw / OLED HUD boxes) -->
+    <div class="absolute top-4 left-4 right-4 z-10 flex items-center justify-between gap-3 pointer-events-none">
+      <div class="pointer-events-auto bg-slateLab-900/90 backdrop-blur-md border border-slateLab-700 rounded-xl px-3.5 py-2.5 shadow-lg">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse-soft"></span>
+          <span class="font-mono text-[11px] tracking-wider uppercase text-zinc-400">MÔI TRƯỜNG GIẢ LẬP 3D • CỐ ĐỊNH THÂN MÁY</span>
+        </div>
+        <div class="mt-1 flex items-center gap-3">
+          <h1 class="font-display text-sm font-semibold tracking-tight text-zinc-100">UNIT: CUBE-BOT MK1 (KHÔNG TAY CHÂN)</h1>
+          <span class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30">MẶC ĐỊNH</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+    <!-- Bottom Screen Expression Selector & Camera Reset Bar (No Head Rotation Controls) -->
+    <div class="absolute bottom-4 left-4 right-4 z-10 flex flex-col gap-2 pointer-events-none">
+      <div class="pointer-events-auto bg-slateLab-900/92 backdrop-blur-md border border-slateLab-700 rounded-2xl p-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+        
+        <!-- OLED Screen State Triggers -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-mono text-[10px] uppercase tracking-wider text-zinc-500 px-2">Giao diện màn hình:</span>
+          <button id="btn-expr-idle" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-sky-500 text-slate-950 font-semibold border border-sky-400">
+            Mặc định
+          </button>
+          <button id="btn-expr-speaking" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Đang nói
+          </button>
+          <button id="btn-expr-happy" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Vui vẻ
+          </button>
+          <button id="btn-expr-thinking" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Suy nghĩ
+          </button>
+          <button id="btn-expr-surprised" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Ngạc nhiên
+          </button>
+        </div>
+
+        <!-- Camera Orbit Reset & Knob Hint -->
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[10px] text-zinc-500 hidden xl:inline">Nhấp vào núm xoay xanh để thử chế độ nói</span>
+          <button id="btn-reset-camera" title="Đặt lại góc nhìn 3D" class="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slateLab-850 hover:bg-slateLab-700 text-zinc-300 hover:text-white border border-slateLab-700 transition-colors">
+            ↺ Góc nhìn
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT SIDEBAR (~38%): AI CHAT & TRAINING INTERFACE                    -->
+  <!-- ===================================================================== -->
+  <aside class="w-full lg:w-[38%] lg:min-w-[390px] h-[44vh] lg:h-full bg-slateLab-900 flex flex-col justify-between overflow-hidden">
+    
+    <!-- Sidebar Header -->
+    <header class="px-5 py-3.5 border-b border-slateLab-700 bg-slateLab-900 flex items-center justify-between shrink-0">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[11px] font-semibold tracking-wider text-sky-400 uppercase">SIM-01 • KẾT NỐI AI</span>
+          <span id="ai-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        </div>
+        <h2 class="font-display text-sm font-semibold text-zinc-100 mt-0.5">Giao diện Trò chuyện & Huấn luyện</h2>
+      </div>
+      <button id="btn-clear-log" class="px-2.5 py-1.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-100 bg-slateLab-800 hover:bg-slateLab-700 border border-slateLab-700 transition-colors">
+        Xóa log
+      </button>
+    </header>
+
+    <!-- Scrollable Conversation History ("Phần xem cuộc trò chuyện") -->
+    <div id="chat-messages" class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4 select-text">
+      <!-- Initial System & Robot Welcome Message -->
+      <div class="bg-slateLab-850 border border-slateLab-700 rounded-xl p-3 text-xs text-zinc-400 font-mono leading-relaxed">
+        <div class="text-zinc-300 font-semibold mb-1">[HỆ THỐNG HUẤN LUYỆN SẴN SÀNG]</div>
+        Mô hình khối lập phương cố định trên bàn thử nghiệm (không xoay đầu). Khi AI trả lời, màn hình sẽ tự động chuyển sang giao diện miệng mở ra đóng lại <span class="text-sky-400">Đang nói</span>.
+      </div>
+
+      <div class="flex flex-col items-start max-w-[90%]">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span>
+          <span class="font-mono text-[10px] text-zinc-500">00:00</span>
+        </div>
+        <div class="bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm">
+          Xin chào! Tôi là mẫu thử nghiệm Robot Đồng hành khối lập phương. Hãy gửi tin nhắn để xem giao diện màn hình của tôi chuyển sang trạng thái nói chuyện khi phản hồi nhé!
+        </div>
+      </div>
+    </div>
+
+    <!-- Input Area & Quick Prompt Chips ("Phần nhập liệu") -->
+    <div class="p-3.5 border-t border-slateLab-700 bg-slateLab-900 shrink-0 space-y-2.5">
+      <!-- Quick Test Prompts -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <button data-prompt="Xin chào, hãy giới thiệu về bản thân bạn!" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Giới thiệu bản thân
+        </button>
+        <button data-prompt="Hãy kể cho tôi một câu chuyện ngắn thật vui nhé!" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Kể chuyện vui
+        </button>
+        <button data-prompt="Hãy suy nghĩ về một ý tưởng thú vị cho hôm nay." class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Chế độ suy nghĩ
+        </button>
+        <button data-prompt="Kiểm tra giao diện màn hình lúc nói chuyện!" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Thử màn hình nói
+        </button>
+      </div>
+
+      <!-- Text Input Form -->
+      <form id="chat-form" class="flex items-center gap-2">
+        <input
+          id="chat-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Nhập lệnh huấn luyện hoặc trò chuyện với robot..."
+          class="flex-1 bg-slateLab-950 border border-slateLab-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors"
+        />
+        <button
+          id="send-btn"
+          type="submit"
+          class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-semibold text-sm transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+        >
+          <span>Gửi</span>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- Three.js 3D robot simulation & AI chat engine -->
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
