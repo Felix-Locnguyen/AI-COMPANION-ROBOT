@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None       # thiếu key → provider đó không dùng được
     openai_api_key: str | None = None
     ollama_base_url: str = "http://localhost:11434"
-    default_provider: str = "gemini"
-    default_model: str = "gemini-3-flash-preview"
+    default_provider: str = "ollama"             # Qwen local — không phụ thuộc key ngoài
+    default_model: str = "qwen3:8b"
     cors_origins: str = "http://localhost:5173"
     ai_timeout_seconds: float = 30.0
 

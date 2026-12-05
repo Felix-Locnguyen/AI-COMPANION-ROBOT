@@ -1,8 +1,9 @@
-"""Pha 7 — API key mã hóa: encrypt roundtrip, CRUD + mask, 422/404, lỗi giải mã."""
+"""Pha 7 — API key mã hóa: encrypt roundtrip, CRUD + mask, 422/404, lỗi giải mã.
+Pha 8 — chat đọc key từ DB, lỗi giải mã → fallback."""
 from sqlalchemy import select
 
 from app.core import crypto
-from app.models import UserApiKey
+from app.models import AiModel, AiProvider, UserApiKey, UsageLog
 
 
 def test_encrypt_roundtrip():
@@ -34,9 +35,7 @@ def test_list_providers(client, db):
 
     ollama = next(p for p in data if p["name"] == "ollama")
     assert ollama["configured"] is True        # có OLLAMA_BASE_URL, không cần key
-
-    gemini = next(p for p in data if p["name"] == "gemini")
-    assert gemini["is_default"] is True        # DEFAULT_PROVIDER=gemini (Pha 8 đổi)
+    assert ollama["is_default"] is True        # Pha 8: DEFAULT_PROVIDER=ollama (Qwen)
 
 
 def test_luu_key_va_mask(client, db):
@@ -91,3 +90,39 @@ def test_provider_la_404(client):
     assert client.put("/api/providers/xyz/key",
                       json={"api_key": "sk-valid-key-123"}).status_code == 404
     assert client.delete("/api/providers/xyz/key").status_code == 404
+
+
+# ---------- Pha 8: chat dùng key từ DB ----------
+
+def test_chat_lay_key_tu_db(client, fake_ai, db):
+    """Lưu key Gemini → chọn được model gemini → chat truyền key DB vào provider."""
+    res = client.put("/api/providers/gemini/key", json={"api_key": "sk-db-key-9999"})
+    assert res.status_code == 200
+
+    gemini = db.scalar(select(AiModel).join(AiProvider)
+                       .where(AiProvider.name == "gemini"))
+
+    conv = client.post("/api/chat", json={"message": "hi"}).json()["conversation_id"]
+    # Trước Pha 8: 400 (chỉ check .env). Giờ: key DB → chọn được
+    res = client.patch(f"/api/conversations/{conv}/settings",
+                       json={"model_id": gemini.id})
+    assert res.status_code == 200
+
+    client.post("/api/chat", json={"conversation_id": conv, "message": "hỏi nữa"})
+    assert fake_ai.last_provider_name == "gemini"
+    assert fake_ai.last_api_key == "sk-db-key-9999"   # đã decrypt từ DB, không phải .env
+
+
+def test_key_bi_hoai_chat_van_chay_fallback(client, fake_ai, db):
+    """encrypted_key hỏng (sai ENCRYPTION_KEY) → chat vẫn 200 bằng fallback."""
+    client.put("/api/providers/ollama/key", json={"api_key": "sk-broken-0001"})
+    row = db.scalar(select(UserApiKey))
+    row.encrypted_key = b"not-a-fernet-token"
+    db.commit()
+
+    res = client.post("/api/chat", json={"message": "xin chào"})
+    assert res.status_code == 200
+    assert res.json()["source"] == "fallback"
+    log = db.scalar(select(UsageLog))
+    assert log.status == "error"
+    assert "Giải mã" in log.error_message           # thấy rõ nguyên nhân trong log

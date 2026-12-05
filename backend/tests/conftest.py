@@ -77,5 +77,11 @@ class FakeProvider(AIProvider):
 @pytest.fixture()
 def fake_ai(monkeypatch):
     fake = FakeProvider()
-    monkeypatch.setattr(factory, "get_provider", lambda name: fake)
+
+    def _get_provider(name, api_key=None):       # ghi lại tên + key đã resolve
+        fake.last_provider_name = name
+        fake.last_api_key = api_key
+        return fake
+
+    monkeypatch.setattr(factory, "get_provider", _get_provider)
     return fake

@@ -16,8 +16,9 @@ DEFAULT_PROVIDERS = [
     "anthropic", "deepseek", "groq", "xai", "mimo",
 ]
 DEFAULT_MODELS = {
+    "gemini": "gemini-3-flash-preview",
     "openai": "gpt-4o-mini",
-    "ollama": "llama3.1",                 # Pha 8 đổi sang qwen3:8b
+    "ollama": "qwen3:8b",                 # Qwen local — mặc định (llama3.1 chưa từng pull)
     "anthropic": "claude-sonnet-5-5",
     "deepseek": "deepseek-chat",
     "groq": "openai/gpt-oss-120b",
@@ -46,7 +47,9 @@ def seed_all(db: Session) -> None:
     # 3. Model chat
     for name in DEFAULT_PROVIDERS:
         provider = db.scalar(select(AiProvider).where(AiProvider.name == name))
-        model_name = settings.default_model if name == "gemini" else DEFAULT_MODELS[name]
+        # Provider mặc định (theo .env) dùng đúng DEFAULT_MODEL; hãng khác dùng DEFAULT_MODELS
+        model_name = (settings.default_model if name == settings.default_provider
+                      else DEFAULT_MODELS[name])
         exists = db.scalar(
             select(AiModel).where(AiModel.provider_id == provider.id,
                                   AiModel.name == model_name)

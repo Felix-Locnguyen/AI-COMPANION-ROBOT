@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.crypto import KeyCryptoError
 from app.core.errors import ModelUnavailableError, NotFoundError
 from app.models import (
     AiModel,
@@ -15,7 +16,7 @@ from app.models import (
     User,
 )
 from app.schemas.chat import ChatRequest, ChatResponse
-from app.services import fallback_brain, prompts
+from app.services import fallback_brain, key_service, prompts
 from app.services.providers import factory
 from app.services.providers.base import ProviderError
 
@@ -27,6 +28,16 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     conversation = _get_or_create_conversation(db, request.conversation_id, user)
     setting = conversation.settings
     model = setting.model
+
+    # 1b. Key API cho provider — đọc TRƯỚC khi lưu tin nhắn (sau commit sẽ không
+    #     query lại → không giữ connection trong lúc chờ AI). Lỗi giải mã → key_error,
+    #     bước 4 sẽ chuyển sang fallback.
+    provider_name = model.provider.name
+    try:
+        api_key = key_service.resolve_key(db, user, provider_name)
+        key_error = None
+    except KeyCryptoError as e:
+        api_key, key_error = None, f"Lỗi giải mã API key: {e}"
 
     # 2. Lưu tin user, commit — kết thúc transaction trước khi chờ AI
     db.add(Message(conversation_id=conversation.id, role="user", content=text))
@@ -42,7 +53,9 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     started = time.monotonic()
     error_message = None
     try:
-        provider = factory.get_provider(model.provider.name)
+        if key_error:
+            raise ProviderError(key_error)       # lỗi giải mã key → fallback
+        provider = factory.get_provider(provider_name, api_key=api_key)
         result = await provider.generate(
             model.name, system_prompt, history, setting.temperature
         )

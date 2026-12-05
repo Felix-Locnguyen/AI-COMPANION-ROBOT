@@ -15,10 +15,11 @@ def test_list_models_loai_provider_thieu_key(client):
     models = res.json()
     names = {(m["provider"], m["name"]) for m in models}
 
-    # .env: GEMINI/OPENAI key rỗng → 2 model đó bị loại; ollama có base_url → giữ
+    # .env: GEMINI/OPENAI key rỗng, 6 hãng khác chưa có key DB → loại; ollama giữ
     assert ("gemini", "gemini-3-flash-preview") not in names
     assert ("openai", "gpt-4o-mini") not in names
-    assert ("ollama", "llama3.1") in names
+    assert ("anthropic", "claude-sonnet-5-5") not in names
+    assert ("ollama", "qwen3:8b") in names
     # Mọi model trả về đều thuộc provider đã cấu hình
     assert all(factory.is_configured(m["provider"]) for m in models)
 
@@ -35,7 +36,7 @@ def test_doi_model_thanh_cong(client, fake_ai):
 
     # Chat lần sau phải dùng model vừa chọn
     _chat(client, "lại hỏi", conversation_id=conv)
-    assert fake_ai.calls[-1]["model"] == "llama3.1"
+    assert fake_ai.calls[-1]["model"] == "qwen3:8b"
 
 
 def test_doi_model_khong_ton_tai_400(client, fake_ai):

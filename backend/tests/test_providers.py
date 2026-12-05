@@ -12,6 +12,7 @@ from openai import (
 from ollama import ResponseError
 
 from app.services.providers import factory
+from app.services.providers.base import ProviderError
 from app.services.providers.ollama import OllamaProvider, _classify as classify_ollama
 from app.services.providers.openai import OpenAIProvider, _classify as classify_openai
 
@@ -93,13 +94,13 @@ async def test_ollama_generate_mock(monkeypatch):
     monkeypatch.setattr(type(provider._client), "chat", chat)
 
     result = await provider.generate(
-        "llama3.1", "system đây", [{"role": "assistant", "content": "trước"}], 0.5
+        "qwen3:8b", "system đây", [{"role": "assistant", "content": "trước"}], 0.5
     )
     assert (result.reply, result.post_expression) == ("Chào bạn!", "happy")
     assert (result.input_tokens, result.output_tokens) == (6, 4)
 
     kwargs = chat.call_args.kwargs
-    assert kwargs["model"] == "llama3.1"
+    assert kwargs["model"] == "qwen3:8b"
     assert kwargs["format"] == "json"
     assert kwargs["options"] == {"temperature": 0.5}
     assert kwargs["messages"][0] == {"role": "system", "content": "system đây"}
@@ -120,3 +121,87 @@ def test_factory_openai_khi_co_key(monkeypatch):
 
     provider = factory.get_provider("openai")
     assert isinstance(provider, OpenAIProvider)
+
+
+# ---------- OpenAI-compatible (DeepSeek/Groq/Grok/MiMo) ----------
+
+def test_factory_openai_compat_khi_co_key():
+    for name in ("deepseek", "groq", "xai", "mimo"):
+        assert isinstance(factory.get_provider(name, api_key="test-key"),
+                          OpenAIProvider)
+
+
+def test_factory_compat_dung_base_url():
+    provider = factory.get_provider("groq", api_key="test-key")
+    assert str(provider._client.base_url).startswith("https://api.groq.com/openai/v1")
+
+
+def test_factory_thieu_key_nem_provider_error():
+    for name in ("deepseek", "groq", "xai", "mimo", "anthropic"):
+        with pytest.raises(ProviderError):
+            factory.get_provider(name)          # không truyền api_key → 400-style
+
+
+def test_factory_claude_khi_co_key():
+    from app.services.providers.claude import ClaudeProvider
+    provider = factory.get_provider("anthropic", api_key="test-key")
+    assert isinstance(provider, ClaudeProvider)
+
+
+# ---------- Claude (anthropic SDK) ----------
+
+def test_claude_classify():
+    from anthropic import (
+        APITimeoutError,
+        BadRequestError,
+        InternalServerError,
+        RateLimitError,
+    )
+    from app.services.providers.claude import _classify as classify_claude
+
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    assert classify_claude(APITimeoutError(req)).retryable is True
+    assert classify_claude(
+        RateLimitError("x", response=httpx.Response(429, request=req), body=None)
+    ).retryable is True
+    assert classify_claude(
+        InternalServerError("x", response=httpx.Response(500, request=req), body=None)
+    ).retryable is True
+    assert classify_claude(
+        BadRequestError("x", response=httpx.Response(400, request=req), body=None)
+    ).retryable is False
+
+
+@pytest.mark.asyncio
+async def test_claude_generate_mock(monkeypatch):
+    from app.services.providers.claude import ClaudeProvider
+
+    provider = ClaudeProvider(api_key="test-key", timeout_seconds=1.0)
+
+    class _Block:
+        type = "text"
+        text = REPLY
+
+    class _Usage:
+        input_tokens = 5
+        output_tokens = 2
+
+    class _Resp:
+        content = [_Block()]
+        usage = _Usage()
+
+    create = AsyncMock(return_value=_Resp())
+    monkeypatch.setattr(type(provider._client.messages), "create", create)
+
+    result = await provider.generate(
+        "claude-sonnet-5-5", "system đây", [{"role": "user", "content": "hi"}], 0.7
+    )
+    assert (result.reply, result.post_expression) == ("Chào bạn!", "happy")
+    assert (result.input_tokens, result.output_tokens) == (5, 2)
+
+    kwargs = create.call_args.kwargs
+    assert kwargs["model"] == "claude-sonnet-5-5"
+    assert kwargs["system"] == "system đây"          # system tách riêng (khác OpenAI)
+    assert kwargs["messages"] == [{"role": "user", "content": "hi"}]
+    assert kwargs["temperature"] == 0.7
+    assert kwargs["max_tokens"] == 1024              # bắt buộc với Messages API
