@@ -3,6 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import chat as chat_api
+from app.api import conversations as conversations_api
+from app.api import models as models_api
 from app.core.config import get_settings
 from app.core.errors import ModelUnavailableError, NotFoundError
 
@@ -30,3 +32,5 @@ async def model_unavailable_handler(request: Request, exc: ModelUnavailableError
 
 
 app.include_router(chat_api.router, prefix="/api", tags=["chat"])
+app.include_router(conversations_api.router, prefix="/api", tags=["conversations"])
+app.include_router(models_api.router, prefix="/api", tags=["models"])
