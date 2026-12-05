@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trình giả lập Robot Đồng hành AI 3D • SIM-01</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Space Grotesk, Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Space Grotesk"', 'sans-serif'],
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            slateLab: {
+              950: '#0F1115',
+              900: '#161920',
+              850: '#1A1E26',
+              800: '#20252F',
+              700: '#2A303D',
+              600: '#3B4354',
+            },
+            alabaster: '#F7F6F2',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      background-color: #0F1115;
+      color: #F3F4F6;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    /* Custom thin scrollbar for chat history */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #2A303D;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #3B4354;
+    }
+    canvas {
+      display: block;
+      outline: none;
+    }
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .animate-pulse-soft {
+      animation: pulseSoft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="flex flex-col lg:flex-row h-screen w-screen overflow-hidden select-none">
+
+  <!-- ===================================================================== -->
+  <!-- LEFT PANEL (~62%): 3D HARDWARE SIMULATION VIEWPORT                    -->
+  <!-- ===================================================================== -->
+  <section id="viewport-wrapper" class="relative w-full lg:w-[62%] h-[56vh] lg:h-full bg-slateLab-950 border-b lg:border-b-0 lg:border-r border-slateLab-700 overflow-hidden flex flex-col">
+    
+    <!-- Minimal Top Header (No Status / Yaw / OLED HUD boxes) -->
+    <div class="absolute top-4 left-4 right-4 z-10 flex items-center justify-between gap-3 pointer-events-none">
+      <div class="pointer-events-auto bg-slateLab-900/90 backdrop-blur-md border border-slateLab-700 rounded-xl px-3.5 py-2.5 shadow-lg">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse-soft"></span>
+          <span class="font-mono text-[11px] tracking-wider uppercase text-zinc-400">MÔI TRƯỜNG GIẢ LẬP 3D • CỐ ĐỊNH THÂN MÁY</span>
+        </div>
+        <div class="mt-1 flex items-center gap-3">
+          <h1 class="font-display text-sm font-semibold tracking-tight text-zinc-100">UNIT: CUBE-BOT MK1 (KHÔNG TAY CHÂN)</h1>
+          <span class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30">MẶC ĐỊNH</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+    <!-- Bottom Screen Expression Selector & Camera Reset Bar (No Head Rotation Controls) -->
+    <div class="absolute bottom-4 left-4 right-4 z-10 flex flex-col gap-2 pointer-events-none">
+      <div class="pointer-events-auto bg-slateLab-900/92 backdrop-blur-md border border-slateLab-700 rounded-2xl p-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+        
+        <!-- OLED Screen State Triggers -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-mono text-[10px] uppercase tracking-wider text-zinc-500 px-2">Giao diện màn hình:</span>
+          <button onclick="setRobotExpression('idle')" id="btn-expr-idle" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-sky-500 text-slate-950 font-semibold border border-sky-400">
+            Mặc định
+          </button>
+          <button onclick="setRobotExpression('speaking')" id="btn-expr-speaking" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Đang nói
+          </button>
+          <button onclick="setRobotExpression('happy')" id="btn-expr-happy" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Vui vẻ
+          </button>
+          <button onclick="setRobotExpression('thinking')" id="btn-expr-thinking" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Suy nghĩ
+          </button>
+          <button onclick="setRobotExpression('surprised')" id="btn-expr-surprised" class="expr-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700">
+            Ngạc nhiên
+          </button>
+        </div>
+
+        <!-- Camera Orbit Reset & Knob Hint -->
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[10px] text-zinc-500 hidden xl:inline">Nhấp vào núm xoay xanh để thử chế độ nói</span>
+          <button onclick="resetCameraView()" title="Đặt lại góc nhìn 3D" class="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slateLab-850 hover:bg-slateLab-700 text-zinc-300 hover:text-white border border-slateLab-700 transition-colors">
+            ↺ Góc nhìn
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT SIDEBAR (~38%): AI CHAT & TRAINING INTERFACE                    -->
+  <!-- ===================================================================== -->
+  <aside class="w-full lg:w-[38%] lg:min-w-[390px] h-[44vh] lg:h-full bg-slateLab-900 flex flex-col justify-between overflow-hidden">
+    
+    <!-- Sidebar Header -->
+    <header class="px-5 py-3.5 border-b border-slateLab-700 bg-slateLab-900 flex items-center justify-between shrink-0">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-mono text-[11px] font-semibold tracking-wider text-sky-400 uppercase">SIM-01 • KẾT NỐI AI</span>
+          <span id="ai-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        </div>
+        <h2 class="font-display text-sm font-semibold text-zinc-100 mt-0.5">Giao diện Trò chuyện & Huấn luyện</h2>
+      </div>
+      <button onclick="clearChatHistory()" class="px-2.5 py-1.5 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-100 bg-slateLab-800 hover:bg-slateLab-700 border border-slateLab-700 transition-colors">
+        Xóa log
+      </button>
+    </header>
+
+    <!-- Scrollable Conversation History ("Phần xem cuộc trò chuyện") -->
+    <div id="chat-messages" class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4 select-text">
+      <!-- Initial System & Robot Welcome Message -->
+      <div class="bg-slateLab-850 border border-slateLab-700 rounded-xl p-3 text-xs text-zinc-400 font-mono leading-relaxed">
+        <div class="text-zinc-300 font-semibold mb-1">[HỆ THỐNG HUẤN LUYỆN SẴN SÀNG]</div>
+        Mô hình khối lập phương cố định trên bàn thử nghiệm (không xoay đầu). Khi AI trả lời, màn hình sẽ tự động chuyển sang giao diện miệng mở ra đóng lại <span class="text-sky-400">Đang nói</span>.
+      </div>
+
+      <div class="flex flex-col items-start max-w-[90%]">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span>
+          <span class="font-mono text-[10px] text-zinc-500">00:00</span>
+        </div>
+        <div class="bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm">
+          Xin chào! Tôi là mẫu thử nghiệm Robot Đồng hành khối lập phương. Hãy gửi tin nhắn để xem giao diện màn hình của tôi chuyển sang trạng thái nói chuyện khi phản hồi nhé!
+        </div>
+      </div>
+    </div>
+
+    <!-- Input Area & Quick Prompt Chips ("Phần nhập liệu") -->
+    <div class="p-3.5 border-t border-slateLab-700 bg-slateLab-900 shrink-0 space-y-2.5">
+      <!-- Quick Test Prompts -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <button onclick="sendQuickPrompt('Xin chào, hãy giới thiệu về bản thân bạn!')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Giới thiệu bản thân
+        </button>
+        <button onclick="sendQuickPrompt('Hãy kể cho tôi một câu chuyện ngắn thật vui nhé!')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Kể chuyện vui
+        </button>
+        <button onclick="sendQuickPrompt('Hãy suy nghĩ về một ý tưởng thú vị cho hôm nay.')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Chế độ suy nghĩ
+        </button>
+        <button onclick="sendQuickPrompt('Kiểm tra giao diện màn hình lúc nói chuyện!')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
+          Thử màn hình nói
+        </button>
+      </div>
+
+      <!-- Text Input Form -->
+      <form id="chat-form" onsubmit="handleChatSubmit(event)" class="flex items-center gap-2">
+        <input
+          id="chat-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Nhập lệnh huấn luyện hoặc trò chuyện với robot..."
+          class="flex-1 bg-slateLab-950 border border-slateLab-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors"
+        />
+        <button
+          id="send-btn"
+          type="submit"
+          class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-semibold text-sm transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+        >
+          <span>Gửi</span>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- THREE.JS 3D ROBOT SIMULATION & GEMINI AI ENGINE                       -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // 1. GLOBAL STATE CONFIGURATION (STATIONARY BODY + OLED SCREEN STATES)
+    // =========================================================================
+    const robotState = {
+      expression: 'idle', // 'idle' | 'speaking' | 'happy' | 'thinking' | 'surprised'
+      blinkTimer: 0,
+      isBlinking: false,
+      blinkProgress: 0,
+      eyeLookX: 0,
+      eyeLookY: 0,
+      targetEyeLookX: 0,
+      targetEyeLookY: 0,
+      speakingTimeout: null,
+      knobSpinVelocity: 0,
+    };
+
+    const expressionLabelsVI = {
+      idle: 'mặc_định',
+      speaking: 'đang_nói',
+      happy: 'vui_vẻ',
+      thinking: 'suy_nghĩ',
+      surprised: 'ngạc_nhiên',
+    };
+
+    // =========================================================================
+    // 2. THREE.JS SCENE, LIGHTING & GRID CUTTING MAT SETUP
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0F1115');
+    scene.fog = new THREE.FogExp2('#0F1115', 0.045);
+
+    const camera = new THREE.PerspectiveCamera(
+      40,
+      container.clientWidth / container.clientHeight,
+      0.1,
+      100
+    );
+    const defaultCamPos = new THREE.Vector3(3.1, 2.55, 3.6);
+    camera.position.copy(defaultCamPos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 9.0;
+    controls.maxPolarAngle = Math.PI / 2 - 0.03; // Prevent going underneath the cutting mat
+    controls.target.set(0, 0.72, 0);
+    controls.update();
+
+    // Studio Hardware Lab Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfffcf5, 1.15);
+    keyLight.position.set(4.5, 7.5, 5.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 20;
+    const d = 4.5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+    fillLight.position.set(-5.0, 4.0, -3.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.35);
+    rimLight.position.set(0, 3.5, -5.5);
+    scene.add(rimLight);
+
+    // Procedural Cutting Mat Texture (matching reference photo grid mat)
+    function createCuttingMatTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 1024;
+      const ctx = canvas.getContext('2d');
+
+      // Matte charcoal rubber surface
+      ctx.fillStyle = '#2B2E33';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      // Subtle surface grain
+      for (let i = 0; i < 18000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.03)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      // Fine subdivision grid (every 64px)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 1024; i += 64) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, 1024);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(1024, i);
+        ctx.stroke();
+      }
+
+      // Major bold grid lines (every 256px)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i <= 1024; i += 256) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, 1024);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(1024, i);
+        ctx.stroke();
+      }
+
+      // Subtle technical measurement ticks along major axes
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.font = 'bold 16px monospace';
+      for (let i = 256; i < 1024; i += 256) {
+        ctx.fillText(`${i / 16}mm`, i + 6, 22);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // Subtle 3D-printed PLA layer bump texture
+    function createPlaBumpTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 256, 256);
+
+      for (let y = 0; y < 256; y += 4) {
+        const shade = 120 + Math.floor(Math.sin(y * 0.8) * 14);
+        ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        ctx.fillRect(0, y, 256, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 6);
+      return tex;
+    }
+
+    const matTexture = createCuttingMatTexture();
+    const plaBumpTex = createPlaBumpTexture();
+
+    // Cutting Mat Table Surface
+    const cuttingMatGeo = new THREE.PlaneGeometry(14, 14);
+    const cuttingMatMaterial = new THREE.MeshStandardMaterial({
+      map: matTexture,
+      roughness: 0.78,
+      metalness: 0.05,
+    });
+    const cuttingMatMesh = new THREE.Mesh(cuttingMatGeo, cuttingMatMaterial);
+    cuttingMatMesh.rotation.x = -Math.PI / 2;
+    cuttingMatMesh.receiveShadow = true;
+    scene.add(cuttingMatMesh);
+
+    // =========================================================================
+    // 3. DYNAMIC OLED SCREEN CANVAS TEXTURE (FACE + AI SPEAKING WAVE UI)
+    // =========================================================================
+    // Dynamic OLED Face Canvas (matches reference cyan-blue squircle eyes & cute smile + Speaking UI)
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = 512;
+    faceCanvas.height = 280;
+    const faceCtx = faceCanvas.getContext('2d');
+    const faceTexture = new THREE.CanvasTexture(faceCanvas);
+    faceTexture.minFilter = THREE.LinearFilter;
+    faceTexture.magFilter = THREE.LinearFilter;
+
+    function drawRoundedRect(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    function updateOLEDDisplay(time) {
+      const w = faceCanvas.width;
+      const h = faceCanvas.height;
+
+      // Deep OLED black background (#07090D)
+      faceCtx.fillStyle = '#07090D';
+      faceCtx.fillRect(0, 0, w, h);
+
+      // Subtle radial glow (brighter when speaking)
+      const isSpeaking = robotState.expression === 'speaking';
+      const glowRadius = isSpeaking ? 290 + Math.sin(time * 12) * 20 : 250;
+      const glowAlpha = isSpeaking ? 0.16 : 0.08;
+      const bgGrad = faceCtx.createRadialGradient(w / 2, h / 2, 18, w / 2, h / 2, glowRadius);
+      bgGrad.addColorStop(0, `rgba(78, 226, 255, ${glowAlpha})`);
+      bgGrad.addColorStop(1, 'rgba(7, 9, 13, 0)');
+      faceCtx.fillStyle = bgGrad;
+      faceCtx.fillRect(0, 0, w, h);
+
+      const offsetX = robotState.eyeLookX * 14;
+      const offsetY = robotState.eyeLookY * 10;
+
+      const leftEyeX = 148 + offsetX;
+      const rightEyeX = 364 + offsetX;
+      const eyeY = isSpeaking ? 104 + offsetY : 124 + offsetY;
+
+      // Bright cyan glow matching reference image
+      faceCtx.shadowColor = '#38BDF8';
+      faceCtx.shadowBlur = isSpeaking ? 24 : 18;
+
+      const expr = robotState.expression;
+      const blinkScale = robotState.isBlinking ? Math.max(0.08, 1 - Math.sin(robotState.blinkProgress * Math.PI)) : 1;
+
+      if (expr === 'idle') {
+        // Reference photo eyes: cyan rounded squares with relaxed half-lids on top
+        const eyeW = 74;
+        const eyeH = 76 * blinkScale;
+
+        [leftEyeX, rightEyeX].forEach((cx) => {
+          faceCtx.fillStyle = '#2A6F82';
+          drawRoundedRect(faceCtx, cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, 20);
+          faceCtx.fill();
+
+          if (blinkScale > 0.25) {
+            faceCtx.save();
+            drawRoundedRect(faceCtx, cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, 20);
+            faceCtx.clip();
+
+            faceCtx.fillStyle = '#4EE2FF';
+            faceCtx.fillRect(cx - eyeW / 2, eyeY - eyeH * 0.14, eyeW, eyeH * 0.7);
+            faceCtx.restore();
+          }
+        });
+
+        // Cute small cyan U-smile centered between/slightly below the eyes
+        faceCtx.strokeStyle = '#4EE2FF';
+        faceCtx.lineWidth = 9;
+        faceCtx.lineCap = 'round';
+        faceCtx.beginPath();
+        faceCtx.arc(w / 2 + offsetX, eyeY + 28, 17, 0.18 * Math.PI, 0.82 * Math.PI);
+        faceCtx.stroke();
+
+      } else if (expr === 'speaking') {
+        // =====================================================================
+        // CUTE AI SPEAKING SCREEN INTERFACE (CHEERFUL EYES + BLUSH + CUTE MOUTH)
+        // =====================================================================
+        const eyeW = 74;
+        const eyeH = 62 * blinkScale;
+
+        // Soft cute blush ovals beneath each eye
+        faceCtx.save();
+        faceCtx.shadowBlur = 0;
+        const blushAlpha = 0.22 + Math.sin(time * 6) * 0.04;
+        faceCtx.fillStyle = `rgba(56, 189, 248, ${blushAlpha})`;
+        [leftEyeX - 4, rightEyeX + 4].forEach((bx) => {
+          faceCtx.beginPath();
+          faceCtx.ellipse(bx, eyeY + 46, 22, 9, 0, 0, Math.PI * 2);
+          faceCtx.fill();
+        });
+        faceCtx.restore();
+
+        // Cute eyes: slightly tilted happy arch or bright rounded eye with sparkle
+        const happyArchPhase = Math.sin(time * 4.5);
+        [leftEyeX, rightEyeX].forEach((cx, idx) => {
+          const isLeft = idx === 0;
+          if (blinkScale <= 0.22) {
+            faceCtx.fillStyle = '#4EE2FF';
+            drawRoundedRect(faceCtx, cx - 28, eyeY - 3, 56, 6, 3);
+            faceCtx.fill();
+          } else if (happyArchPhase > 0.35) {
+            // Cute filled happy arch without outline stroke
+            faceCtx.fillStyle = '#4EE2FF';
+            faceCtx.beginPath();
+            faceCtx.arc(cx, eyeY + 12, 30, Math.PI * 1.16, Math.PI * 1.84);
+            faceCtx.arc(cx, eyeY + 12, 20, Math.PI * 1.84, Math.PI * 1.16, true);
+            faceCtx.closePath();
+            faceCtx.fill();
+          } else {
+            // Cute rounded eye with soft highlight dot
+            faceCtx.fillStyle = '#4EE2FF';
+            drawRoundedRect(faceCtx, cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, 24);
+            faceCtx.fill();
+
+            faceCtx.fillStyle = '#ECFEFF';
+            faceCtx.beginPath();
+            faceCtx.arc(
+              cx + (isLeft ? -11 : -8),
+              eyeY - eyeH * 0.14,
+              8.5,
+              0,
+              Math.PI * 2
+            );
+            faceCtx.fill();
+
+            faceCtx.beginPath();
+            faceCtx.arc(
+              cx + (isLeft ? 9 : 12),
+              eyeY + eyeH * 0.14,
+              4,
+              0,
+              Math.PI * 2
+            );
+            faceCtx.fill();
+          }
+        });
+
+        // Cute Mouth Opening & Closing Rhythmic Motion (soft rounded / heart-like cute shape)
+        const mouthCenterX = w / 2 + offsetX;
+        const mouthCenterY = 202;
+        const talkCycle = Math.abs(Math.sin(time * 10.5) * 0.65 + Math.sin(time * 16.5) * 0.35);
+        const mouthOpenRatio = Math.min(1, Math.max(0.06, talkCycle));
+
+        const mouthWidth = 42 + mouthOpenRatio * 18;
+        const mouthHeight = 7 + mouthOpenRatio * 28;
+
+        // Cute glowing cyan mouth
+        faceCtx.fillStyle = '#4EE2FF';
+        drawRoundedRect(
+          faceCtx,
+          mouthCenterX - mouthWidth / 2,
+          mouthCenterY - mouthHeight / 2,
+          mouthWidth,
+          mouthHeight,
+          mouthHeight / 2
+        );
+        faceCtx.fill();
+
+        // Warm inner mouth & cute pink-cyan tongue when opened
+        if (mouthHeight > 13) {
+          const innerW = Math.max(10, mouthWidth - 12);
+          const innerH = Math.max(4, mouthHeight - 12);
+          faceCtx.fillStyle = '#06151E';
+          drawRoundedRect(
+            faceCtx,
+            mouthCenterX - innerW / 2,
+            mouthCenterY - innerH / 2 + 1,
+            innerW,
+            innerH,
+            innerH / 2
+          );
+          faceCtx.fill();
+
+          if (mouthHeight > 19) {
+            const tongueW = Math.max(10, innerW * 0.62);
+            const tongueH = Math.max(5, innerH * 0.48);
+            faceCtx.fillStyle = '#7DD3FC';
+            drawRoundedRect(
+              faceCtx,
+              mouthCenterX - tongueW / 2,
+              mouthCenterY + innerH / 2 - tongueH - 1,
+              tongueW,
+              tongueH,
+              tongueH / 2
+            );
+            faceCtx.fill();
+          }
+        }
+
+      } else if (expr === 'happy') {
+        // Cheerful upward-curved happy eyes (^ ^)
+        faceCtx.strokeStyle = '#4EE2FF';
+        faceCtx.lineWidth = 12;
+        faceCtx.lineCap = 'round';
+
+        [leftEyeX, rightEyeX].forEach((cx) => {
+          faceCtx.beginPath();
+          faceCtx.arc(cx, eyeY + 10, 32, Math.PI * 1.15, Math.PI * 1.85);
+          faceCtx.stroke();
+        });
+
+        // Wider happy D-smile
+        faceCtx.fillStyle = '#4EE2FF';
+        faceCtx.beginPath();
+        faceCtx.arc(w / 2 + offsetX, eyeY + 28, 24, 0, Math.PI, false);
+        faceCtx.closePath();
+        faceCtx.fill();
+
+      } else if (expr === 'thinking') {
+        // Asymmetric squint + animated thinking dots
+        const pulse = Math.sin(time * 5) * 3;
+        faceCtx.fillStyle = '#4EE2FF';
+        drawRoundedRect(faceCtx, leftEyeX - 34, eyeY - 36, 68, 68 * blinkScale, 18);
+        faceCtx.fill();
+
+        drawRoundedRect(faceCtx, rightEyeX - 34, eyeY - 44 + pulse, 68, 48 * blinkScale, 16);
+        faceCtx.fill();
+
+        // Three animated thinking dots as mouth
+        for (let d = -1; d <= 1; d++) {
+          const dotBounce = Math.sin(time * 8 + d * 1.2) * 4;
+          faceCtx.beginPath();
+          faceCtx.arc(w / 2 + d * 20, eyeY + 42 + dotBounce, 5, 0, Math.PI * 2);
+          faceCtx.fill();
+        }
+
+      } else if (expr === 'surprised') {
+        // Wide tall bright eyes + small 'O' mouth
+        [leftEyeX, rightEyeX].forEach((cx) => {
+          faceCtx.fillStyle = '#4EE2FF';
+          drawRoundedRect(faceCtx, cx - 38, eyeY - 44, 76, 88 * blinkScale, 24);
+          faceCtx.fill();
+        });
+
+        faceCtx.strokeStyle = '#4EE2FF';
+        faceCtx.lineWidth = 8;
+        faceCtx.beginPath();
+        faceCtx.arc(w / 2 + offsetX, eyeY + 42, 13, 0, Math.PI * 2);
+        faceCtx.stroke();
+      }
+
+      // Subtle OLED pixel matrix scanline overlay for authentic hardware screen look
+      faceCtx.shadowBlur = 0;
+      faceCtx.fillStyle = 'rgba(7, 9, 13, 0.22)';
+      for (let py = 0; py < h; py += 4) {
+        faceCtx.fillRect(0, py, w, 1.5);
+      }
+
+      faceTexture.needsUpdate = true;
+    }
+
+    // =========================================================================
+    // 4. BUILD THE 3D CUBE ROBOT MODEL (STATIONARY ON CUTTING MAT)
+    // =========================================================================
+    const robotRoot = new THREE.Group();
+    scene.add(robotRoot);
+
+    // Materials matching the reference photo's 3D-printed PLA colors & finishes
+    const creamPlaMaterial = new THREE.MeshStandardMaterial({
+      color: '#EAE5DC',        // Warm off-white / cream 3D-printed PLA
+      roughness: 0.58,
+      metalness: 0.04,
+      bumpMap: plaBumpTex,
+      bumpScale: 0.003,
+    });
+
+    const darkPadMaterial = new THREE.MeshStandardMaterial({
+      color: '#1A1B1E',        // Matte black rubber base & top bridge
+      roughness: 0.72,
+      metalness: 0.08,
+      bumpMap: plaBumpTex,
+      bumpScale: 0.004,
+    });
+
+    const greyBandMaterial = new THREE.MeshStandardMaterial({
+      color: '#827E78',        // Warm grey PLA headphone arms
+      roughness: 0.55,
+      metalness: 0.06,
+      bumpMap: plaBumpTex,
+      bumpScale: 0.003,
+    });
+
+    const earCupMaterial = new THREE.MeshStandardMaterial({
+      color: '#252423',        // Dark charcoal ear-cup housing
+      roughness: 0.62,
+      metalness: 0.1,
+      bumpMap: plaBumpTex,
+      bumpScale: 0.004,
+    });
+
+    const royalBlueKnobMaterial = new THREE.MeshStandardMaterial({
+      color: '#2563EB',        // Vibrant blue center rotary knob
+      roughness: 0.38,
+      metalness: 0.12,
+    });
+
+    const screenBezelMaterial = new THREE.MeshStandardMaterial({
+      color: '#07080A',
+      roughness: 0.25,
+      metalness: 0.2,
+    });
+
+    const oledScreenMaterial = new THREE.MeshBasicMaterial({
+      map: faceTexture,
+    });
+
+    // Helper: Create Rounded Box Geometry via ExtrudeGeometry for authentic beveled 3D print edges
+    function createBeveledBox(width, height, depth, radius, bevelSize) {
+      const shape = new THREE.Shape();
+      const w = width - bevelSize * 2;
+      const h = height - bevelSize * 2;
+      const x = -w / 2;
+      const y = -h / 2;
+      const r = Math.min(radius, w / 2, h / 2);
+
+      shape.moveTo(x + r, y);
+      shape.lineTo(x + w - r, y);
+      shape.quadraticCurveTo(x + w, y, x + w, y + r);
+      shape.lineTo(x + w, y + h - r);
+      shape.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      shape.lineTo(x + r, y + h);
+      shape.quadraticCurveTo(x, y + h, x, y + h - r);
+      shape.lineTo(x, y + r);
+      shape.quadraticCurveTo(x, y, x + r, y);
+
+      const extrudeSettings = {
+        depth: depth - bevelSize * 2,
+        bevelEnabled: true,
+        bevelSegments: 4,
+        steps: 1,
+        bevelSize: bevelSize,
+        bevelThickness: bevelSize,
+      };
+      const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+      geo.center();
+      return geo;
+    }
+
+    // A. Bottom Dark Rubber Base Pad (sits directly on cutting mat y = 0)
+    const baseHeight = 0.09;
+    const baseGeo = createBeveledBox(1.48, baseHeight, 1.48, 0.06, 0.015);
+    const basePad = new THREE.Mesh(baseGeo, darkPadMaterial);
+    basePad.position.y = baseHeight / 2;
+    basePad.castShadow = true;
+    basePad.receiveShadow = true;
+    robotRoot.add(basePad);
+
+    // B. Stationary Head/Body Cube Group (fixed firmly on rubber base, zero rotation)
+    const cubeBodyGroup = new THREE.Group();
+    cubeBodyGroup.position.y = baseHeight + 0.68; // Center of the main cube
+    robotRoot.add(cubeBodyGroup);
+
+    // Main Cream/Off-White Cube Housing (1.56 x 1.36 x 1.56)
+    const bodyW = 1.56;
+    const bodyH = 1.36;
+    const bodyD = 1.56;
+    const mainCubeGeo = createBeveledBox(bodyW, bodyH, bodyD, 0.12, 0.045);
+    const mainCubeMesh = new THREE.Mesh(mainCubeGeo, creamPlaMaterial);
+    mainCubeMesh.castShadow = true;
+    mainCubeMesh.receiveShadow = true;
+    cubeBodyGroup.add(mainCubeMesh);
+
+    // C. Recessed Front Screen Frame & Active OLED Display
+    const bezelW = 1.14;
+    const bezelH = 0.66;
+    const bezelGeo = new THREE.BoxGeometry(bezelW, bezelH, 0.06);
+    const bezelMesh = new THREE.Mesh(bezelGeo, screenBezelMaterial);
+    bezelMesh.position.set(0, -0.02, bodyD / 2 - 0.015);
+    cubeBodyGroup.add(bezelMesh);
+
+    const screenPlaneGeo = new THREE.PlaneGeometry(1.06, 0.58);
+    const screenPlaneMesh = new THREE.Mesh(screenPlaneGeo, oledScreenMaterial);
+    screenPlaneMesh.position.set(0, -0.02, bodyD / 2 + 0.017);
+    cubeBodyGroup.add(screenPlaneMesh);
+
+    // D. Over-the-Top Headphone Band Assembly (positioned slightly forward like in photo)
+    const bandZ = 0.18;
+    const bandGroup = new THREE.Group();
+    bandGroup.position.set(0, 0, bandZ);
+    cubeBodyGroup.add(bandGroup);
+
+    // Left & Right Grey Side Arms wrapping up to the top
+    const sideArmGeo = createBeveledBox(0.085, 0.78, 0.34, 0.03, 0.012);
+    const leftArm = new THREE.Mesh(sideArmGeo, greyBandMaterial);
+    leftArm.position.set(-(bodyW / 2 + 0.035), 0.36, 0);
+    leftArm.castShadow = true;
+    bandGroup.add(leftArm);
+
+    const rightArm = new THREE.Mesh(sideArmGeo, greyBandMaterial);
+    rightArm.position.set(bodyW / 2 + 0.035, 0.36, 0);
+    rightArm.castShadow = true;
+    bandGroup.add(rightArm);
+
+    // Top Grey Horizontal Strap connecting left & right arms
+    const topGreyStrapGeo = createBeveledBox(bodyW + 0.15, 0.085, 0.34, 0.03, 0.012);
+    const topGreyStrap = new THREE.Mesh(topGreyStrapGeo, greyBandMaterial);
+    topGreyStrap.position.set(0, bodyH / 2 + 0.035, 0);
+    topGreyStrap.castShadow = true;
+    bandGroup.add(topGreyStrap);
+
+    // Top Dark Charcoal Rectangular Bridge Pad (centered on top strap)
+    const topDarkBridgeGeo = createBeveledBox(0.96, 0.11, 0.38, 0.03, 0.015);
+    const topDarkBridge = new THREE.Mesh(topDarkBridgeGeo, darkPadMaterial);
+    topDarkBridge.position.set(0, bodyH / 2 + 0.085, 0);
+    topDarkBridge.castShadow = true;
+    bandGroup.add(topDarkBridge);
+
+    // E. Left & Right Circular Ear-Cup Housings with Blue Rotary Knobs
+    const interactiveKnobs = [];
+    function createEarAssembly(sideSign) {
+      const earGroup = new THREE.Group();
+      earGroup.position.set(sideSign * (bodyW / 2 + 0.04), -0.02, 0);
+
+      // Outer dark charcoal cylinder housing
+      const outerCylGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 36);
+      outerCylGeo.rotateZ(Math.PI / 2);
+      const outerCyl = new THREE.Mesh(outerCylGeo, earCupMaterial);
+      outerCyl.position.x = sideSign * 0.05;
+      outerCyl.castShadow = true;
+      earGroup.add(outerCyl);
+
+      // Inner dark bezel ring
+      const ringGeo = new THREE.TorusGeometry(0.18, 0.025, 16, 32);
+      ringGeo.rotateY(Math.PI / 2);
+      const ringMesh = new THREE.Mesh(ringGeo, darkPadMaterial);
+      ringMesh.position.x = sideSign * 0.12;
+      earGroup.add(ringMesh);
+
+      // Royal blue center encoder button/knob
+      const blueCapGeo = new THREE.CylinderGeometry(0.145, 0.155, 0.08, 32);
+      blueCapGeo.rotateZ(Math.PI / 2);
+      const blueCap = new THREE.Mesh(blueCapGeo, royalBlueKnobMaterial);
+      blueCap.position.x = sideSign * 0.135;
+      blueCap.castShadow = true;
+      earGroup.add(blueCap);
+      interactiveKnobs.push(blueCap);
+
+      // Tiny recessed center pin in the blue knob
+      const centerPinGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.09, 20);
+      centerPinGeo.rotateZ(Math.PI / 2);
+      const centerPin = new THREE.Mesh(centerPinGeo, earCupMaterial);
+      centerPin.position.x = sideSign * 0.14;
+      earGroup.add(centerPin);
+
+      return earGroup;
+    }
+
+    bandGroup.add(createEarAssembly(-1)); // Left ear
+    bandGroup.add(createEarAssembly(1));  // Right ear
+
+    // F. Rear Power Cable resting cleanly on the cutting mat (matches reference photo background)
+    const cableCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.15, 0.32, -bodyD / 2 + 0.02),
+      new THREE.Vector3(0.45, 0.14, -bodyD / 2 - 0.35),
+      new THREE.Vector3(1.15, 0.025, -1.35),
+      new THREE.Vector3(2.35, 0.025, -2.25),
+      new THREE.Vector3(3.8, 0.025, -2.95),
+    ]);
+    const cableGeo = new THREE.TubeGeometry(cableCurve, 44, 0.036, 14, false);
+    const cableMat = new THREE.MeshStandardMaterial({
+      color: '#7A756D',
+      roughness: 0.65,
+      metalness: 0.05,
+    });
+    const rearCable = new THREE.Mesh(cableGeo, cableMat);
+    rearCable.castShadow = true;
+    rearCable.receiveShadow = true;
+    robotRoot.add(rearCable);
+
+    // Click blue rotary encoder knobs on 3D model to preview the Speaking screen
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveKnobs, false);
+      if (hits.length > 0) {
+        robotState.knobSpinVelocity = 0.25;
+        triggerSpeakingMode(2600, 'idle');
+      }
+    });
+
+    // =========================================================================
+    // 5. OLED EXPRESSION & SPEAKING SCREEN CONTROLLER (NO BODY ROTATION)
+    // =========================================================================
+    function setRobotExpression(expr) {
+      if (!expressionLabelsVI[expr]) return;
+      if (robotState.speakingTimeout && expr !== 'speaking') {
+        clearTimeout(robotState.speakingTimeout);
+        robotState.speakingTimeout = null;
+      }
+      robotState.expression = expr;
+
+      // Update active button styling
+      document.querySelectorAll('.expr-btn').forEach((btn) => {
+        btn.classList.remove('bg-sky-500', 'text-slate-950', 'font-semibold', 'border-sky-400');
+        btn.classList.add('bg-slateLab-800', 'text-zinc-300', 'border-slateLab-700');
+      });
+      const activeBtn = document.getElementById(`btn-expr-${expr}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slateLab-800', 'text-zinc-300', 'border-slateLab-700');
+        activeBtn.classList.add('bg-sky-500', 'text-slate-950', 'font-semibold', 'border-sky-400');
+      }
+    }
+
+    function triggerSpeakingMode(durationMs = 2800, postExpression = 'idle') {
+      if (robotState.speakingTimeout) {
+        clearTimeout(robotState.speakingTimeout);
+      }
+      setRobotExpression('speaking');
+      robotState.speakingTimeout = setTimeout(() => {
+        robotState.speakingTimeout = null;
+        setRobotExpression(postExpression);
+      }, durationMs);
+    }
+
+    function resetCameraView() {
+      camera.position.copy(defaultCamPos);
+      controls.target.set(0, 0.72, 0);
+      controls.update();
+    }
+
+    // Main Render & OLED Animation Loop (Robot Body Remains Completely Fixed)
+    let lastFrameTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+      const elapsedSec = now * 0.001;
+
+      // 1. Natural Blinking Logic on OLED Screen
+      robotState.blinkTimer += dt;
+      if (!robotState.isBlinking && robotState.blinkTimer > 3.2 + Math.random() * 2.5) {
+        robotState.isBlinking = true;
+        robotState.blinkProgress = 0;
+        robotState.blinkTimer = 0;
+      }
+      if (robotState.isBlinking) {
+        robotState.blinkProgress += dt * 6.5;
+        if (robotState.blinkProgress >= 1) {
+          robotState.isBlinking = false;
+          robotState.blinkProgress = 0;
+        }
+      }
+
+      // 2. Subtle Eye Gaze Movement Inside OLED Screen Only
+      if (robotState.expression === 'speaking') {
+        robotState.targetEyeLookX = Math.sin(elapsedSec * 2.2) * 0.12;
+        robotState.targetEyeLookY = Math.cos(elapsedSec * 1.8) * 0.08;
+      } else if (robotState.expression === 'thinking') {
+        robotState.targetEyeLookX = Math.sin(elapsedSec * 1.4) * 0.25;
+        robotState.targetEyeLookY = -0.25;
+      } else {
+        robotState.targetEyeLookX = Math.sin(elapsedSec * 0.5) * 0.08;
+        robotState.targetEyeLookY = 0;
+      }
+
+      robotState.eyeLookX += (robotState.targetEyeLookX - robotState.eyeLookX) * (10 * dt);
+      robotState.eyeLookY += (robotState.targetEyeLookY - robotState.eyeLookY) * (10 * dt);
+
+      // Keep robot body strictly stationary (0 rotation on all axes)
+      cubeBodyGroup.rotation.set(0, 0, 0);
+
+      // Update OLED Face Canvas
+      updateOLEDDisplay(elapsedSec);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Handle Responsive Resizing
+    window.addEventListener('resize', () => {
+      if (!container) return;
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    window.onload = function () {
+      animate();
+    };
+
+    // =========================================================================
+    // 6. AI CHAT & SPEAKING SCREEN SYNCHRONIZATION
+    // =========================================================================
+    const chatMessagesEl = document.getElementById('chat-messages');
+    const chatInputEl = document.getElementById('chat-input');
+    const sendBtnEl = document.getElementById('send-btn');
+
+    let conversationHistory = [];
+
+    function getCurrentTimeStr() {
+      const now = new Date();
+      return now.toTimeString().slice(0, 5);
+    }
+
+    function appendMessage(role, text, badgeText = null) {
+      const wrapper = document.createElement('div');
+      const isUser = role === 'user';
+      wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
+
+      const meta = document.createElement('div');
+      meta.className = 'flex items-center gap-2 mb-1';
+      meta.innerHTML = isUser
+        ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
+        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span><span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
+
+      const bubble = document.createElement('div');
+      bubble.className = isUser
+        ? 'bg-sky-500 text-slate-950 font-medium rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm'
+        : 'bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm';
+      bubble.textContent = text;
+
+      wrapper.appendChild(meta);
+      wrapper.appendChild(bubble);
+
+      if (badgeText) {
+        const badge = document.createElement('div');
+        badge.className = 'mt-1.5 font-mono text-[10px] px-2 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20';
+        badge.textContent = badgeText;
+        wrapper.appendChild(badge);
+      }
+
+      chatMessagesEl.appendChild(wrapper);
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    function appendTypingIndicator() {
+      const el = document.createElement('div');
+      el.id = 'typing-indicator';
+      el.className = 'flex items-center gap-2 text-xs font-mono text-zinc-400 px-2 py-1';
+      el.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400 animate-bounce"></span><span>Robot đang suy nghĩ câu trả lời...</span>`;
+      chatMessagesEl.appendChild(el);
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    function removeTypingIndicator() {
+      const el = document.getElementById('typing-indicator');
+      if (el) el.remove();
+    }
+
+    function clearChatHistory() {
+      conversationHistory = [];
+      chatMessagesEl.innerHTML = `
+        <div class="bg-slateLab-850 border border-slateLab-700 rounded-xl p-3 text-xs text-zinc-400 font-mono leading-relaxed">
+          <div class="text-zinc-300 font-semibold mb-1">[ĐÃ LÀM MỚI NHẬT KÝ HUẤN LUYỆN]</div>
+          Bộ nhớ hội thoại đã được đặt lại. Sẵn sàng nhận lệnh kiểm tra mới.
+        </div>
+      `;
+      setRobotExpression('idle');
+    }
+
+    function sendQuickPrompt(promptText) {
+      chatInputEl.value = promptText;
+      handleChatSubmit(new Event('submit'));
+    }
+
+    // Local deterministic simulation fallback
+    function localSimulatorBrain(userText) {
+      const lower = userText.toLowerCase();
+      if (lower.includes('vui') || lower.includes('cười') || lower.includes('chào') || lower.includes('giới thiệu')) {
+        return {
+          reply: 'Xin chào! Tôi là Robot Đồng hành AI dạng khối lập phương. Khi tôi trả lời như thế này, miệng của tôi sẽ mở ra và đóng lại nhịp nhàng để bạn dễ dàng theo dõi!',
+          postExpression: 'happy'
+        };
+      }
+      if (lower.includes('nghĩ') || lower.includes('ý tưởng') || lower.includes('tính')) {
+        return {
+          reply: 'Tôi vừa hoàn tất quá trình phân tích dữ liệu! Bạn có thể thấy miệng của tôi mở ra đóng lại ngay khi xuất câu trả lời.',
+          postExpression: 'idle'
+        };
+      }
+      if (lower.includes('ngạc nhiên') || lower.includes('bất ngờ') || lower.includes('wow')) {
+        return {
+          reply: 'Ồ, thật thú vị! Miệng nói chuyện trên màn hình đã được kích hoạt đồng bộ với nội dung phản hồi này.',
+          postExpression: 'surprised'
+        };
+      }
+      return {
+        reply: `Tôi đã tiếp nhận nội dung: "${userText}". Miệng nói chuyện trên màn hình đang mở ra và đóng lại theo nhịp phản hồi.`,
+        postExpression: 'idle'
+      };
+    }
+
+    async function callGeminiRobotBrain(userMessage) {
+      const apiKey = ""; // Runtime-injected key
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const systemInstruction = `Bạn là bộ não AI nhúng bên trong một mẫu Robot Đồng hành để bàn hình khối lập phương (không tay, không chân, cố định trên bàn, vỏ in 3D màu trắng kem, đeo chụp tai xám-xanh dương, có màn hình hiển thị đôi mắt và miệng mở ra đóng lại khi nói chuyện màu xanh lơ).
+Hiện tại bạn đang ở trong "Môi trường giả lập 3D" để huấn luyện và kiểm tra hội thoại trước khi triển khai thực tế.
+Hãy trả lời ngắn gọn, thân thiện, tự nhiên bằng tiếng Việt (tối đa 2-3 câu).
+
+Bắt buộc trả về đúng định dạng JSON với 2 trường:
+- "reply": chuỗi văn bản trả lời bằng tiếng Việt
+- "postExpression": biểu cảm sau khi nói xong, chọn một trong ["idle", "happy", "surprised"]`;
+
+      conversationHistory.push({
+        role: 'user',
+        parts: [{ text: userMessage }]
+      });
+
+      const payload = {
+        contents: conversationHistory.slice(-8),
+        systemInstruction: {
+          parts: [{ text: systemInstruction }]
+        },
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              reply: { type: 'STRING' },
+              postExpression: { type: 'STRING', enum: ['idle', 'happy', 'surprised'] }
+            },
+            required: ['reply', 'postExpression']
+          }
+        }
+      };
+
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const result = await response.json();
+          const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) throw new Error('Empty response');
+
+          const parsed = JSON.parse(rawText);
+          conversationHistory.push({
+            role: 'model',
+            parts: [{ text: rawText }]
+          });
+          return parsed;
+        } catch (err) {
+          if (attempt === delays.length) {
+            return localSimulatorBrain(userMessage);
+          }
+          await new Promise((res) => setTimeout(res, delays[attempt]));
+        }
+      }
+    }
+
+    async function handleChatSubmit(e) {
+      e.preventDefault();
+      const text = chatInputEl.value.trim();
+      if (!text) return;
+
+      chatInputEl.value = '';
+      chatInputEl.disabled = true;
+      sendBtnEl.disabled = true;
+
+      appendMessage('user', text);
+      appendTypingIndicator();
+
+      // Switch screen to thinking while waiting for AI response
+      setRobotExpression('thinking');
+
+      const actionResult = await callGeminiRobotBrain(text);
+
+      removeTypingIndicator();
+      chatInputEl.disabled = false;
+      sendBtnEl.disabled = false;
+      chatInputEl.focus();
+
+      const replyText = actionResult.reply || 'Đã nhận phản hồi.';
+      const postExpr = actionResult.postExpression || 'idle';
+
+      // Estimate natural speaking duration based on reply length (2.2s - 5.5s)
+      const speakDuration = Math.min(5500, Math.max(2200, replyText.length * 42));
+      triggerSpeakingMode(speakDuration, postExpr);
+
+      appendMessage('robot', replyText, '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]');
+    }
+  </script>
+</body>
+</html>
