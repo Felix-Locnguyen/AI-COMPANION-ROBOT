@@ -1,0 +1,29 @@
+# Web
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+
+# Database
+sqlalchemy[asyncio]==2.1.10
+alembic==1.20.1
+psycopg[binary]==3.3.9
+
+# AI
+google-genai==3.7.0      # Gemini
+openai==3.65.0           # OpenAI và Qwen qua cloud
+ollama==0.6.5            # Qwen chạy trên máy
+tenacity==9.1.4          # thử lại; 9.2 xung đột với google-genai
+httpx==0.29.0
+
+# Kiểm thử
+pytest==9.2.0
+pytest-asyncio==1.5.0
+
+# (Giai đoạn sau — ngoài backend.md §4)
+pgvector==0.5.1          # vector
+pypdf==7.2.0             # đọc PDF
+python-docx==1.2.0       # đọc Word
+python-multipart==0.0.34 # tải file lên
+cryptography==51.0.1     # mã hóa API key
+argon2-cffi==25.1.0      # băm mật khẩu
