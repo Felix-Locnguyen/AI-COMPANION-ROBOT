@@ -11,8 +11,19 @@ from app.models import AiModel, AiProvider, User
 DEFAULT_USER_EMAIL = "default@cube-bot.local"
 DISABLED_PASSWORD_HASH = "!disabled"   # giá trị vô hiệu — không đăng nhập được
 
-DEFAULT_PROVIDERS = ["gemini", "openai", "ollama"]
-DEFAULT_MODELS = {"openai": "gpt-4o-mini", "ollama": "llama3.1"}
+DEFAULT_PROVIDERS = [
+    "gemini", "openai", "ollama",
+    "anthropic", "deepseek", "groq", "xai", "mimo",
+]
+DEFAULT_MODELS = {
+    "openai": "gpt-4o-mini",
+    "ollama": "llama3.1",                 # Pha 8 đổi sang qwen3:8b
+    "anthropic": "claude-sonnet-5-5",
+    "deepseek": "deepseek-chat",
+    "groq": "openai/gpt-oss-120b",
+    "xai": "grok-4.7",
+    "mimo": "mimo-v2.5-pro",
+}
 
 
 def seed_all(db: Session) -> None:

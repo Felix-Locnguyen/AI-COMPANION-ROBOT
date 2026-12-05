@@ -1,5 +1,7 @@
 from functools import lru_cache
 
+from cryptography.fernet import Fernet
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str                       # bắt buộc
+    encryption_key: str                     # Fernet — mã hóa API key (bắt buộc)
     gemini_api_key: str | None = None       # thiếu key → provider đó không dùng được
     openai_api_key: str | None = None
     ollama_base_url: str = "http://localhost:11434"
@@ -20,6 +23,13 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @field_validator("encryption_key")
+    @classmethod
+    def _encryption_key_hop_le(cls, v: str) -> str:
+        """Sai format Fernet → dừng app ngay khi khởi tạo (fail-fast)."""
+        Fernet(v.encode())                  # sai → ValueError → pydantic báo lỗi rõ
+        return v
 
 
 @lru_cache

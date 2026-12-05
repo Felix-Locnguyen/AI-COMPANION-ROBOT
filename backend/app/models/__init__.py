@@ -7,6 +7,7 @@ from app.models.conversation_setting import ConversationSetting
 from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
 from app.models.usage_log import UsageLog
+from app.models.user_api_key import UserApiKey
 
 __all__ = [
     "Base",
@@ -18,4 +19,5 @@ __all__ = [
     "Message",
     "MessageFeedback",
     "UsageLog",
+    "UserApiKey",
 ]
