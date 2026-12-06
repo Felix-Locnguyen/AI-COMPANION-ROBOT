@@ -89,6 +89,17 @@
       </button>
     </header>
 
+    <!-- Model & API Key Toolbar -->
+    <div class="px-5 py-2.5 border-b border-slateLab-700 bg-slateLab-900 flex items-center gap-2 shrink-0">
+      <span class="font-mono text-[10px] uppercase tracking-wider text-zinc-500 shrink-0">Model:</span>
+      <select id="model-select" class="flex-1 min-w-0 bg-slateLab-850 border border-slateLab-700 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 font-mono focus:outline-none transition-colors cursor-pointer disabled:opacity-50">
+        <option value="">Mặc định (Qwen)</option>
+      </select>
+      <button id="btn-api-key" type="button" title="Quản lý API key" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors flex items-center gap-1.5">
+        <span>🔑</span><span>API Key</span>
+      </button>
+    </div>
+
     <!-- Scrollable Conversation History ("Phần xem cuộc trò chuyện") -->
     <div id="chat-messages" class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4 select-text">
       <!-- Initial System & Robot Welcome Message -->
@@ -132,6 +143,7 @@
           id="chat-input"
           type="text"
           autocomplete="off"
+          maxlength="2000"
           placeholder="Nhập lệnh huấn luyện hoặc trò chuyện với robot..."
           class="flex-1 bg-slateLab-950 border border-slateLab-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors"
         />
@@ -149,6 +161,24 @@
       </form>
     </div>
   </aside>
+
+  <!-- API Key Management Modal (7 hãng — ollama không cần key) -->
+  <div id="key-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div id="key-modal-backdrop" class="absolute inset-0 bg-black/60"></div>
+    <div class="relative w-full max-w-md bg-slateLab-900 border border-slateLab-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-slateLab-700">
+        <div>
+          <h3 class="font-display text-sm font-semibold text-zinc-100">QUẢN LÝ API KEY</h3>
+          <p class="font-mono text-[10px] text-zinc-500 mt-1">Key được mã hóa (Fernet) trước khi lưu — chỉ hiển thị 4 ký tự cuối.</p>
+        </div>
+        <button id="key-modal-close" type="button" class="shrink-0 w-7 h-7 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 border border-slateLab-700 text-zinc-400 hover:text-zinc-100 text-xs transition-colors">✕</button>
+      </div>
+      <div id="key-modal-list" class="max-h-[55vh] overflow-y-auto custom-scrollbar p-4 space-y-3"></div>
+      <div class="px-5 py-3 border-t border-slateLab-700 font-mono text-[10px] text-zinc-500">
+        Qwen (Ollama local) — mô hình mặc định, không cần API key.
+      </div>
+    </div>
+  </div>
 
   <!-- Three.js 3D robot simulation & AI chat engine -->
   <script type="module" src="/js/main.js"></script>

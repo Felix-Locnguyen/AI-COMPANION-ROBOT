@@ -7,7 +7,30 @@
       return now.toTimeString().slice(0, 5);
     }
 
-    export function appendMessage(role, text, badgeText = null) {
+    // Chip nguồn trả lời: AI THẬT (backend gọi model) vs MÔ PHỎNG (fallback)
+    function sourceChip(source) {
+      if (source === 'ai') {
+        return '<span data-source-chip class="font-mono text-[9px] font-semibold px-1.5 py-px rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AI THẬT</span>';
+      }
+      if (source === 'fallback') {
+        return '<span data-source-chip class="font-mono text-[9px] font-semibold px-1.5 py-px rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">MÔ PHỎNG</span>';
+      }
+      return '';
+    }
+
+    // Lỗi (mất backend, validate...) — hiện giữa khung chat, không che bằng mô phỏng
+    export function appendErrorBubble(text) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex justify-center';
+      const box = document.createElement('div');
+      box.className = 'font-mono text-[11px] px-3 py-2 rounded-lg bg-red-500/10 text-red-400 border border-red-500/30 leading-relaxed text-center max-w-[90%]';
+      box.textContent = `⚠ ${text}`;
+      wrapper.appendChild(box);
+      chatMessagesEl.appendChild(wrapper);
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    export function appendMessage(role, text, badgeText = null, source = null) {
       const wrapper = document.createElement('div');
       const isUser = role === 'user';
       wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
@@ -16,7 +39,7 @@
       meta.className = 'flex items-center gap-2 mb-1';
       meta.innerHTML = isUser
         ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
-        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span><span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
+        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
 
       const bubble = document.createElement('div');
       bubble.className = isUser

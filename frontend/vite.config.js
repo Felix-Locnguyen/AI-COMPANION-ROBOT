@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   server: {
     host: true,
-    port: 5173,
+    port: Number(process.env.PORT) || 5173,   // smoke test chạy port riêng (5174)
   },
   build: {
     outDir: 'dist',
