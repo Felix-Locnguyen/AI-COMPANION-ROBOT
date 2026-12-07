@@ -10,8 +10,7 @@ import {
   removeTypingIndicator,
 } from './chatUI.js';
 import { sendChatMessage, setModel } from '../api/robotApi.js';
-import { initModelSelector, refreshModelSelector } from './modelSelector.js';
-import { initKeyModal } from './keyModal.js';
+import { initBrainDropdown } from './brainDropdown.js';
 import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
@@ -184,6 +183,5 @@ document.getElementById('btn-think').addEventListener('click', () => {
 actionBtnEl.dataset.mode = 'voice';
 updateActionButtonState();
 
-// Chọn model + quản lý API key (ngay trong khu chat)
-initModelSelector(handleModelChange);
-initKeyModal(refreshModelSelector);
+// Đổi model qua dropdown "Đổi Não" (thay cho #model-select + modal key)
+initBrainDropdown(handleModelChange);

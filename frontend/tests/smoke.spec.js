@@ -1,5 +1,5 @@
 // Smoke test headless (Chromium) — chạy: npm run test:smoke
-// Backend + Vite do playwright.config.js tự khởi động (port 8001/5174, DB test).
+// Backend + Vite do playwright.config.js tự khởi động (port 8002/5175, DB test).
 const { test, expect } = require('@playwright/test');
 
 test.describe('Cube-Bot frontend smoke', () => {
@@ -7,51 +7,47 @@ test.describe('Cube-Bot frontend smoke', () => {
     await page.goto('/');
     await expect(page).toHaveTitle(/Robot Đồng hành/);
     await expect(page.locator('#chat-input')).toBeVisible();
-    await expect(page.locator('#model-select')).toBeVisible();
-    await expect(page.locator('#btn-api-key')).toBeVisible();
+    await expect(page.locator('#btn-brain')).toBeVisible();
+    await expect(page.locator('#btn-action')).toBeVisible();
   });
 
-  test('model selector nạp từ GET /models', async ({ page }) => {
+  test('dropdown Đổi Não nạp từ GET /providers + GET /models', async ({ page }) => {
     await page.goto('/');
-    const select = page.locator('#model-select');
-    await expect(select.locator('option', { hasText: 'qwen3:8b' })).toBeAttached();
-    await expect(select).toBeEnabled();
+    await page.click('#btn-brain');
+    const list = page.locator('#model-list-container');
+    await expect(list).toContainText('qwen3:8b');
+    await expect(list.locator('[data-brain-item][data-provider="ollama"]')).toBeVisible();
+    // Ollama không cần key → luôn "đã cấu hình"
+    await expect(list.locator('[data-provider="ollama"] [data-status]'))
+      .not.toContainText('Chưa cấu hình');
   });
 
-  test('modal API key: 7 hãng, lưu → mask ••••last4, xóa', async ({ page }) => {
+  test('lưu key trong dropdown → mask ••••last4', async ({ page }) => {
     await page.goto('/');
-    await page.click('#btn-api-key');
-    const list = page.locator('#key-modal-list');
-    await expect(list.locator('[data-provider-row]')).toHaveCount(7);
-
-    // Lưu key OpenAI (test DB) → status mask 4 ký tự cuối
-    const row = list.locator('[data-provider="openai"]');
+    await page.click('#btn-brain');
+    const row = page.locator('#model-list-container [data-provider="openai"]');
     await row.locator('[data-key-input]').fill('sk-smoke-test-123456');
     await row.locator('[data-save]').click();
-    await expect(row.locator('[data-status]')).toContainText('••••3456');
-    await expect(row.locator('[data-delete]')).toBeVisible();
+    await expect(row.locator('[data-status]')).toContainText('••••3456', { timeout: 15_000 });
 
-    // Xóa → về trạng thái chưa cấu hình
-    await row.locator('[data-delete]').click();
-    await expect(row.locator('[data-status]')).toContainText('Chưa cấu hình');
-    await expect(row.locator('[data-delete]')).toBeHidden();
+    // Dọn key trong test DB (UI không còn nút Xóa — modal đã gỡ) để lần chạy sau sạch
+    await page.request.delete('http://localhost:8002/api/providers/openai/key');
   });
 
-  test('key không hợp lệ → lỗi 422 hiện inline', async ({ page }) => {
+  test('key không hợp lệ → lỗi 422 hiện bằng toast', async ({ page }) => {
     await page.goto('/');
-    await page.click('#btn-api-key');
-    const row = page.locator('#key-modal-list [data-provider="openai"]');
+    await page.click('#btn-brain');
+    const row = page.locator('#model-list-container [data-provider="openai"]');
     await row.locator('[data-key-input]').fill('abc');
     await row.locator('[data-save]').click();
-    await expect(row.locator('[data-error]')).toBeVisible();
-    await expect(row.locator('[data-error]')).toContainText('quá ngắn');
+    await expect(page.locator('#toast-container')).toContainText('quá ngắn', { timeout: 15_000 });
   });
 
   test('gửi tin → trả lời + chip nguồn + đổi model có hiệu lực', async ({ page }) => {
     await page.goto('/');
-    const select = page.locator('#model-select');
-    await expect(select.locator('option', { hasText: 'qwen3:8b' })).toBeAttached();
-    await select.selectOption({ label: 'qwen3:8b' }); // chưa có phiên → pending
+    await page.click('#btn-brain');
+    // Chọn Qwen/Ollama (pending — chưa có phiên) → PATCH sau reply đầu
+    await page.locator('#model-list-container [data-brain-item][data-provider="ollama"]').click();
 
     // Sau reply đầu (đã có conversation_id) phải thấy PATCH settings
     const patchPromise = page.waitForRequest(
