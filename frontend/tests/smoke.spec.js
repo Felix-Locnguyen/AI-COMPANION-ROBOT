@@ -60,7 +60,7 @@ test.describe('Cube-Bot frontend smoke', () => {
     );
 
     await page.fill('#chat-input', 'Chào robot, kiểm tra smoke test!');
-    await page.click('#send-btn');
+    await page.click('#btn-action');
 
     const lastMsg = page.locator('#chat-messages > div').last();
     await expect(lastMsg).toContainText('ROBOT AI', { timeout: 240_000 });

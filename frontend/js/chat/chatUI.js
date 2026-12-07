@@ -1,6 +1,9 @@
     export const chatMessagesEl = document.getElementById('chat-messages');
     export const chatInputEl = document.getElementById('chat-input');
-    export const sendBtnEl = document.getElementById('send-btn');
+    export const chatFormEl = document.getElementById('chat-form');
+    export const actionBtnEl = document.getElementById('btn-action');
+    export const voiceIconEl = document.getElementById('icon-voice-wave');
+    export const sendIconEl = document.getElementById('icon-send');
 
     function getCurrentTimeStr() {
       const now = new Date();

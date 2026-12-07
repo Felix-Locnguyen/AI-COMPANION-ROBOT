@@ -1,15 +1,18 @@
 import {
   chatMessagesEl,
   chatInputEl,
-  sendBtnEl,
+  chatFormEl,
+  actionBtnEl,
+  voiceIconEl,
+  sendIconEl,
   appendMessage,
   appendTypingIndicator,
   removeTypingIndicator,
-  appendErrorBubble,
 } from './chatUI.js';
 import { sendChatMessage, setModel } from '../api/robotApi.js';
 import { initModelSelector, refreshModelSelector } from './modelSelector.js';
 import { initKeyModal } from './keyModal.js';
+import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
 // Trạng thái phiên — backend quản lý lịch sử, frontend chỉ nhớ conversation_id.
@@ -39,13 +42,77 @@ function applyModelToConversation() {
   if (!conversationId || !selectedModelId || selectedModelId === appliedModelId) return;
   appliedModelId = selectedModelId;   // optimistic — tránh lặp PATCH mỗi tin nếu lỗi
   setModel(conversationId, selectedModelId).catch((err) => {
-    appendErrorBubble(`Không đổi được model: ${err.message}`);
+    showToast(`Không đổi được model: ${err.message}`, 'error');
   });
 }
 
 function sendQuickPrompt(promptText) {
   chatInputEl.value = promptText;
+  resizeInput();
+  updateActionButtonState();
   handleChatSubmit(new Event('submit'));
+}
+
+// ---------------------------------------------------------------------------
+// Chat Input Bar (idea.md — Phase 1)
+// ---------------------------------------------------------------------------
+
+/** Tự giãn chiều cao textarea theo nội dung (mock handleInputResize). */
+function resizeInput() {
+  chatInputEl.style.height = 'auto';
+  chatInputEl.style.height = `${Math.min(chatInputEl.scrollHeight, 144)}px`;
+}
+
+/** Rỗng → nút Voice (sóng âm xanh) · có nội dung → nút Gửi (mũi tên). */
+function updateActionButtonState() {
+  const hasContent = chatInputEl.value.trim().length > 0;
+  const sendActive = actionBtnEl.dataset.mode === 'send';
+
+  if (hasContent && !sendActive) {
+    actionBtnEl.dataset.mode = 'send';
+    voiceIconEl.classList.add('hidden');
+    sendIconEl.classList.remove('hidden');
+    actionBtnEl.title = 'Gửi tin nhắn';
+    actionBtnEl.classList.replace('bg-sky-500', 'bg-white');
+    actionBtnEl.classList.replace('hover:bg-sky-400', 'hover:bg-neutral-200');
+    actionBtnEl.classList.replace('text-slate-950', 'text-black');
+  } else if (!hasContent && sendActive) {
+    actionBtnEl.dataset.mode = 'voice';
+    voiceIconEl.classList.remove('hidden');
+    sendIconEl.classList.add('hidden');
+    actionBtnEl.title = 'Trò chuyện trực tiếp với AI';
+    actionBtnEl.classList.replace('bg-white', 'bg-sky-500');
+    actionBtnEl.classList.replace('hover:bg-neutral-200', 'hover:bg-sky-400');
+    actionBtnEl.classList.replace('text-black', 'text-slate-950');
+  }
+}
+
+/** Enter gửi · Shift+Enter xuống dòng (mock handleKeyDown). */
+function handleInputKeyDown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (chatInputEl.value.trim()) chatFormEl.requestSubmit();
+  }
+}
+
+/** Nút hành động: có nội dung → gửi · rỗng → mở Voice Mode (Phase 4). */
+function handleActionButtonClick() {
+  if (chatInputEl.value.trim()) {
+    chatFormEl.requestSubmit();
+  } else {
+    openVoiceMode();
+  }
+}
+
+/** Mở chế độ trò chuyện trực tiếp — Phase 4 sẽ dựng modal. */
+function openVoiceMode() {
+  // TODO(Phase 4): mở #voice-live-modal
+}
+
+function resetInput() {
+  chatInputEl.value = '';
+  resizeInput();
+  updateActionButtonState();
 }
 
 async function handleChatSubmit(e) {
@@ -53,9 +120,9 @@ async function handleChatSubmit(e) {
   const text = chatInputEl.value.trim();
   if (!text) return;
 
-  chatInputEl.value = '';
+  resetInput();
   chatInputEl.disabled = true;
-  sendBtnEl.disabled = true;
+  actionBtnEl.disabled = true;
 
   appendMessage('user', text);
   appendTypingIndicator();
@@ -69,18 +136,18 @@ async function handleChatSubmit(e) {
   } catch (err) {
     removeTypingIndicator();
     chatInputEl.disabled = false;
-    sendBtnEl.disabled = false;
+    actionBtnEl.disabled = false;
     chatInputEl.focus();
     setRobotExpression('idle');
-    appendErrorBubble(err instanceof TypeError
+    showToast(err instanceof TypeError
       ? 'Không kết nối được backend — kiểm tra server đã chạy (http://localhost:8000).'
-      : `Lỗi gửi tin: ${err.message}`);
+      : `Lỗi gửi tin: ${err.message}`, 'error');
     return;
   }
 
   removeTypingIndicator();
   chatInputEl.disabled = false;
-  sendBtnEl.disabled = false;
+  actionBtnEl.disabled = false;
   chatInputEl.focus();
 
   conversationId = data.conversation_id;
@@ -98,11 +165,24 @@ async function handleChatSubmit(e) {
 }
 
 // Chat event wiring
-document.getElementById('chat-form').addEventListener('submit', handleChatSubmit);
+chatFormEl.addEventListener('submit', handleChatSubmit);
 document.getElementById('btn-clear-log').addEventListener('click', clearChatHistory);
 document.querySelectorAll('[data-prompt]').forEach((btn) => {
   btn.addEventListener('click', () => sendQuickPrompt(btn.dataset.prompt));
 });
+
+// Input bar: auto-resize, Enter/Shift+Enter, nút Voice/Send, nút Think
+chatInputEl.addEventListener('input', () => {
+  resizeInput();
+  updateActionButtonState();
+});
+chatInputEl.addEventListener('keydown', handleInputKeyDown);
+actionBtnEl.addEventListener('click', handleActionButtonClick);
+document.getElementById('btn-think').addEventListener('click', () => {
+  showToast('Tính năng điều chỉnh mức độ tư duy (Think) đang được phát triển.', 'info');
+});
+actionBtnEl.dataset.mode = 'voice';
+updateActionButtonState();
 
 // Chọn model + quản lý API key (ngay trong khu chat)
 initModelSelector(handleModelChange);

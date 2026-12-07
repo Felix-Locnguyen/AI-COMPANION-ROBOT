@@ -137,30 +137,119 @@
         </button>
       </div>
 
-      <!-- Text Input Form -->
-      <form id="chat-form" class="flex items-center gap-2">
-        <input
-          id="chat-input"
-          type="text"
-          autocomplete="off"
-          maxlength="2000"
-          placeholder="Nhập lệnh huấn luyện hoặc trò chuyện với robot..."
-          class="flex-1 bg-slateLab-950 border border-slateLab-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors"
-        />
-        <button
-          id="send-btn"
-          type="submit"
-          class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-semibold text-sm transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+      <!-- Text Input: ChatGPT-style pill bar (idea.md) -->
+      <form id="chat-form" class="space-y-2.5">
+        <div
+          id="chat-pill-bar"
+          class="w-full bg-slateLab-950 border border-slateLab-700 focus-within:border-sky-400 rounded-[28px] p-1.5 sm:p-2 flex items-end gap-1.5 sm:gap-2 shadow-lg transition-all"
         >
-          <span>Gửi</span>
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13"></line>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-          </svg>
-        </button>
+          <!-- Left cluster: Attach (+) · Đổi Não (Phase 2/3 wiring) -->
+          <div class="flex items-center gap-1 pb-0.5 pl-0.5 shrink-0">
+            <button
+              id="btn-plus"
+              type="button"
+              title="Thêm tệp hoặc ảnh"
+              class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+            <button
+              id="btn-brain"
+              type="button"
+              title="Đổi Model AI &amp; API Key"
+              class="h-9 px-2.5 rounded-full flex items-center gap-1.5 text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 border border-slateLab-700 transition-colors text-xs font-medium"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                <rect x="9" y="9" width="6" height="6"></rect>
+                <line x1="9" y1="1" x2="9" y2="4"></line>
+                <line x1="15" y1="1" x2="15" y2="4"></line>
+                <line x1="9" y1="20" x2="9" y2="23"></line>
+                <line x1="15" y1="20" x2="15" y2="23"></line>
+                <line x1="20" y1="9" x2="23" y2="9"></line>
+                <line x1="20" y1="14" x2="23" y2="14"></line>
+                <line x1="1" y1="9" x2="4" y2="9"></line>
+                <line x1="1" y1="14" x2="4" y2="14"></line>
+              </svg>
+              <span id="current-model-badge" class="hidden sm:inline max-w-[85px] truncate">Qwen</span>
+            </button>
+          </div>
+
+          <!-- Textarea: auto-resize · Enter gửi / Shift+Enter xuống dòng -->
+          <textarea
+            id="chat-input"
+            rows="1"
+            maxlength="2000"
+            autocomplete="off"
+            placeholder="Nhập lệnh huấn luyện hoặc trò chuyện với robot..."
+            class="flex-1 bg-transparent text-zinc-100 placeholder-zinc-500 text-sm leading-6 py-1.5 px-1 resize-none focus:outline-none max-h-36 overflow-y-auto"
+          ></textarea>
+
+          <!-- Right cluster: Think · Mic · Voice/Send -->
+          <div class="flex items-center gap-1 sm:gap-1.5 pb-0.5 pr-0.5 shrink-0">
+            <!-- Think (chưa phát triển) -->
+            <div class="relative group">
+              <button
+                id="btn-think"
+                type="button"
+                aria-disabled="true"
+                title="Tính năng đang phát triển"
+                class="h-9 px-2.5 rounded-full flex items-center gap-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-white/5 transition-colors text-sm font-medium cursor-not-allowed opacity-80"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08A3 3 0 0 1 3.5 12a3 3 0 0 1 .58-1.78 2.5 2.5 0 0 1 2.96-3.08A2.5 2.5 0 0 1 9.5 2Z"></path>
+                  <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08A3 3 0 0 0 20.5 12a3 3 0 0 0-.58-1.78 2.5 2.5 0 0 0-2.96-3.08A2.5 2.5 0 0 0 14.5 2Z"></path>
+                </svg>
+                <span class="hidden md:inline">Think</span>
+              </button>
+              <div class="hidden group-hover:block absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-slateLab-800 text-zinc-100 text-[11px] rounded-lg whitespace-nowrap shadow-lg border border-slateLab-700 pointer-events-none z-40">
+                Tính năng đang phát triển
+              </div>
+            </div>
+
+            <!-- Mic (Speech-to-Text — Phase 3) -->
+            <button
+              id="btn-mic"
+              type="button"
+              title="Nhập bằng giọng nói (Speech to Text)"
+              class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-all"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+              </svg>
+            </button>
+
+            <!-- Action: rỗng → Voice Mode · có nội dung → Gửi -->
+            <button
+              id="btn-action"
+              type="button"
+              title="Trò chuyện trực tiếp với AI"
+              class="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center transition-all shadow-md shrink-0"
+            >
+              <svg id="icon-voice-wave" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="10" width="2.2" height="4" rx="1.1"></rect>
+                <rect x="8.5" y="6" width="2.2" height="12" rx="1.1"></rect>
+                <rect x="13" y="4" width="2.2" height="16" rx="1.1"></rect>
+                <rect x="17.5" y="8" width="2.2" height="8" rx="1.1"></rect>
+              </svg>
+              <svg id="icon-send" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="5 12 12 5 19 12"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
       </form>
     </div>
   </aside>
+
+  <!-- Toast notifications (thay cho alert — idea.md) -->
+  <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- API Key Management Modal (7 hãng — ollama không cần key) -->
   <div id="key-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
