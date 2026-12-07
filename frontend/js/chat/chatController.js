@@ -11,6 +11,8 @@ import {
 } from './chatUI.js';
 import { sendChatMessage, setModel } from '../api/robotApi.js';
 import { initBrainDropdown } from './brainDropdown.js';
+import { initAttachment, hasAttachment, clearAttachment } from './attachment.js';
+import { initSpeech } from './speech.js';
 import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
@@ -62,9 +64,9 @@ function resizeInput() {
   chatInputEl.style.height = `${Math.min(chatInputEl.scrollHeight, 144)}px`;
 }
 
-/** Rỗng → nút Voice (sóng âm xanh) · có nội dung → nút Gửi (mũi tên). */
+/** Rỗng → nút Voice (sóng âm xanh) · có nội dung (text hoặc tệp) → nút Gửi (mũi tên). */
 function updateActionButtonState() {
-  const hasContent = chatInputEl.value.trim().length > 0;
+  const hasContent = chatInputEl.value.trim().length > 0 || hasAttachment();
   const sendActive = actionBtnEl.dataset.mode === 'send';
 
   if (hasContent && !sendActive) {
@@ -90,13 +92,13 @@ function updateActionButtonState() {
 function handleInputKeyDown(e) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    if (chatInputEl.value.trim()) chatFormEl.requestSubmit();
+    if (chatInputEl.value.trim() || hasAttachment()) chatFormEl.requestSubmit();
   }
 }
 
 /** Nút hành động: có nội dung → gửi · rỗng → mở Voice Mode (Phase 4). */
 function handleActionButtonClick() {
-  if (chatInputEl.value.trim()) {
+  if (chatInputEl.value.trim() || hasAttachment()) {
     chatFormEl.requestSubmit();
   } else {
     openVoiceMode();
@@ -117,6 +119,9 @@ function resetInput() {
 async function handleChatSubmit(e) {
   e.preventDefault();
   const text = chatInputEl.value.trim();
+
+  // Tệp đính kèm KHÔNG được gửi (locked decision) — chỉ strip preview, text mới đi API
+  if (hasAttachment()) clearAttachment();
   if (!text) return;
 
   resetInput();
@@ -185,3 +190,15 @@ updateActionButtonState();
 
 // Đổi model qua dropdown "Đổi Não" (thay cho #model-select + modal key)
 initBrainDropdown(handleModelChange);
+
+// Đính kèm tệp (preview-only) + Mic Speech-to-Text (Phase 3)
+initAttachment({ onChange: updateActionButtonState });
+initSpeech({
+  onTranscript: (transcript) => {
+    chatInputEl.value = chatInputEl.value
+      ? `${chatInputEl.value} ${transcript}`
+      : transcript;
+    resizeInput();
+    updateActionButtonState();
+  },
+});

@@ -9,6 +9,8 @@ test.describe('Cube-Bot frontend smoke', () => {
     await expect(page.locator('#chat-input')).toBeVisible();
     await expect(page.locator('#btn-brain')).toBeVisible();
     await expect(page.locator('#btn-action')).toBeVisible();
+    await expect(page.locator('#btn-mic')).toBeVisible();
+    await expect(page.locator('#btn-think')).toBeVisible();
   });
 
   test('dropdown Đổi Não nạp từ GET /providers + GET /models', async ({ page }) => {
@@ -65,5 +67,33 @@ test.describe('Cube-Bot frontend smoke', () => {
 
     const patch = await patchPromise;
     expect(patch.postDataJSON().model_id).toBeGreaterThan(0);
+  });
+
+  test('đính kèm tệp: preview hiện · gửi chỉ có text', async ({ page }) => {
+    await page.goto('/');
+
+    // Mở menu + → chọn tệp → preview xuất hiện
+    await page.click('#btn-plus');
+    await expect(page.locator('#plus-menu')).toBeVisible();
+    await page.setInputFiles('#file-input-file', {
+      name: 'smoke-attachment.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('noi dung tep'),
+    });
+    await expect(page.locator('#attachment-preview')).toBeVisible();
+    await expect(page.locator('#attachment-name')).toContainText('smoke-attachment.txt');
+
+    // Gửi: body CHỈ có conversation_id + message — tệp bị strip, preview biến mất
+    const postPromise = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().includes('/api/chat'),
+    );
+    await page.fill('#chat-input', 'Tin nhắn có tệp đính kèm');
+    await page.click('#btn-action');
+    const post = await postPromise;
+    const body = post.postDataJSON();
+    expect(body.message).toBe('Tin nhắn có tệp đính kèm');
+    expect(body).not.toHaveProperty('attachment');
+    expect(body).not.toHaveProperty('file');
+    await expect(page.locator('#attachment-preview')).toBeHidden();
   });
 });
