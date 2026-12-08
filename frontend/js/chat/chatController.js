@@ -13,6 +13,7 @@ import { sendChatMessage, setModel } from '../api/robotApi.js';
 import { initBrainDropdown } from './brainDropdown.js';
 import { initAttachment, hasAttachment, clearAttachment } from './attachment.js';
 import { initSpeech } from './speech.js';
+import { initVoiceMode, openVoiceLive } from './voiceMode.js';
 import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
@@ -24,10 +25,17 @@ let appliedModelId = null;   // model đã PATCH vào conversation hiện tại
 function clearChatHistory() {
   conversationId = null;
   appliedModelId = null;     // selectedModelId giữ nguyên → áp cho phiên kế tiếp
+  // Welcome screen theo mock idea.md — nhúng vào lịch sử hiện có
   chatMessagesEl.innerHTML = `
-    <div class="bg-slateLab-850 border border-slateLab-700 rounded-xl p-3 text-xs text-zinc-400 font-mono leading-relaxed">
-      <div class="text-zinc-300 font-semibold mb-1">[ĐÃ LÀM MỚI NHẬT KÝ HUẤN LUYỆN]</div>
-      Bộ nhớ hội thoại đã được đặt lại. Sẵn sàng nhận lệnh kiểm tra mới.
+    <div class="flex flex-col items-center text-center py-8 gap-3">
+      <div class="w-12 h-12 rounded-2xl bg-slateLab-850 border border-slateLab-700 flex items-center justify-center shadow-lg">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </div>
+      <h2 class="font-display text-lg font-semibold text-zinc-100">Tôi có thể giúp gì cho bạn?</h2>
+      <p class="text-xs text-zinc-500 max-w-[280px]">Chọn não AI ở thanh chat, đính kèm tệp hoặc nhấn nút sóng âm để trò chuyện.</p>
     </div>
   `;
   setRobotExpression('idle');
@@ -96,18 +104,13 @@ function handleInputKeyDown(e) {
   }
 }
 
-/** Nút hành động: có nội dung → gửi · rỗng → mở Voice Mode (Phase 4). */
+/** Nút hành động: có nội dung → gửi · rỗng → mở Voice Mode. */
 function handleActionButtonClick() {
   if (chatInputEl.value.trim() || hasAttachment()) {
     chatFormEl.requestSubmit();
   } else {
-    openVoiceMode();
+    openVoiceLive();
   }
-}
-
-/** Mở chế độ trò chuyện trực tiếp — Phase 4 sẽ dựng modal. */
-function openVoiceMode() {
-  // TODO(Phase 4): mở #voice-live-modal
 }
 
 function resetInput() {
@@ -200,5 +203,15 @@ initSpeech({
       : transcript;
     resizeInput();
     updateActionButtonState();
+  },
+});
+
+// Voice Mode modal (Phase 4): Type + Enter → gửi qua chat flow hiện tại
+initVoiceMode({
+  onSubmitText: (value) => {
+    chatInputEl.value = value;
+    resizeInput();
+    updateActionButtonState();
+    chatFormEl.requestSubmit();
   },
 });

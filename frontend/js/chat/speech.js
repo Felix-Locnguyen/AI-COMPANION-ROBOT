@@ -12,6 +12,11 @@ export function initSpeech({ onTranscript: handle } = {}) {
   document.getElementById('btn-mic').addEventListener('click', toggleSpeechToText);
 }
 
+/** Dừng STT đang chạy (gọi khi mở/đóng Voice Mode — Phase 4). */
+export function stopSpeech() {
+  if (isRecording && recognition) recognition.stop();
+}
+
 export function toggleSpeechToText() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {

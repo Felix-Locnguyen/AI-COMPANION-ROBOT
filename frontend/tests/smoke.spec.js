@@ -96,4 +96,16 @@ test.describe('Cube-Bot frontend smoke', () => {
     expect(body).not.toHaveProperty('file');
     await expect(page.locator('#attachment-preview')).toBeHidden();
   });
+
+  test('voice mode: nút rỗng mở modal · ✕ đóng lại', async ({ page }) => {
+    await page.goto('/');
+    // Input rỗng → nút hành động là Voice Mode
+    await page.click('#btn-action');
+    await expect(page.locator('#voice-live-modal')).toBeVisible();
+    await expect(page.locator('#voice-orb')).toBeVisible();
+    await expect(page.locator('#voice-type-input')).toBeVisible();
+
+    await page.click('#btn-voice-close');
+    await expect(page.locator('#voice-live-modal')).toBeHidden();
+  });
 });
