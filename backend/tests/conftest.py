@@ -61,12 +61,15 @@ class FakeProvider(AIProvider):
         self.error = error
         self.calls = []
 
-    async def generate(self, model, system_prompt, history, temperature):
+    async def generate(self, model, system_prompt, history, temperature,
+                       tools=None, execute_tool=None):
         self.calls.append({
             "model": model,
             "system_prompt": system_prompt,
             "history": history,
             "temperature": temperature,
+            "tools": tools,
+            "execute_tool": execute_tool,
         })
         if self.error is not None:
             raise self.error

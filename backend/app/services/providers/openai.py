@@ -1,3 +1,6 @@
+import json
+from typing import Any, Awaitable, Callable
+
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -12,6 +15,7 @@ from app.services.providers.base import (
     parse_ai_reply,
     retrying,
 )
+from app.services.tools import MAX_TOOL_ROUNDS
 
 
 class OpenAIProvider(AIProvider):
@@ -27,18 +31,99 @@ class OpenAIProvider(AIProvider):
             max_retries=0,              # tenacity tự retry — SDK không retry chồng thêm
         )
 
-    async def generate(self, model, system_prompt, history, temperature) -> AIResult:
+    async def generate(self, model, system_prompt, history, temperature,
+                       tools=None, execute_tool=None) -> AIResult:
+        if tools and execute_tool is not None:
+            try:
+                async for attempt in retrying():
+                    with attempt:
+                        return await self._generate_with_tools(
+                            model, system_prompt, history, temperature,
+                            tools, execute_tool,
+                        )
+            except ProviderError as e:
+                if e.retryable:
+                    raise
+                # Không retryable (vd model/endpoint từ chối tool) → hạ cấp: trả lời thường
         async for attempt in retrying():
             with attempt:
                 return await self._generate_once(model, system_prompt, history, temperature)
         raise ProviderError(f"Không gọi được {self._label}")   # không tới được (reraise=True)
 
-    async def _generate_once(self, model, system_prompt, history, temperature) -> AIResult:
+    async def _generate_with_tools(self, model, system_prompt, history, temperature,
+                                   tools, execute_tool) -> AIResult:
+        system = self._system(system_prompt)
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}] + [
+            {"role": m["role"], "content": m["content"]} for m in history
+        ]
+        tokens_in = tokens_out = 0
+
+        for _ in range(MAX_TOOL_ROUNDS):
+            try:
+                response = await self._client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=temperature,
+                    tools=tools,
+                    response_format={"type": "json_object"},
+                )
+            except Exception as e:
+                raise _classify(e, self._label) from e
+
+            usage = response.usage
+            if usage:
+                tokens_in += usage.prompt_tokens or 0
+                tokens_out += usage.completion_tokens or 0
+
+            message = response.choices[0].message
+            if message.tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": message.content or "",
+                    "tool_calls": [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments or "{}",
+                            },
+                        }
+                        for tc in message.tool_calls
+                    ],
+                })
+                for tc in message.tool_calls:
+                    try:
+                        args = json.loads(tc.function.arguments or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    log = await execute_tool(tc.function.name, args)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": log.result,
+                    })
+                continue
+
+            raw = message.content
+            if not raw:
+                raise ProviderError(f"{self._label} trả về nội dung rỗng")
+            reply, expr = parse_ai_reply(raw)
+            return AIResult(reply=reply, post_expression=expr,
+                            input_tokens=tokens_in, output_tokens=tokens_out)
+
+        # Vượt số vòng → bỏ tool, trả lời thường một lần cuối
+        return await self._generate_once(model, system_prompt, history, temperature)
+
+    def _system(self, system_prompt: str) -> str:
         system = system_prompt
         if "json" not in system.lower():
             # JSON mode từ chối request nếu messages không nhắc "json"
             system += '\n\nBắt buộc trả về JSON có trường "reply" và "postExpression".'
-        messages = [{"role": "system", "content": system}] + [
+        return system
+
+    async def _generate_once(self, model, system_prompt, history, temperature) -> AIResult:
+        messages = [{"role": "system", "content": self._system(system_prompt)}] + [
             {"role": m["role"], "content": m["content"]} for m in history
         ]
 

@@ -1,6 +1,7 @@
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
 
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_chain, wait_fixed
 
@@ -60,6 +61,13 @@ class AIProvider(ABC):
         system_prompt: str,
         history: list[dict[str, str]],
         temperature: float,
+        tools: list[dict] | None = None,
+        execute_tool: Callable[[str, dict], Awaitable[Any]] | None = None,
     ) -> AIResult:
         """Trả lời một lượt. history là [{"role": "user"|"assistant", "content": ...}]
-        và luôn kết thúc bằng tin nhắn user hiện tại. Ném ProviderError nếu lỗi."""
+        và luôn kết thúc bằng tin nhắn user hiện tại. Ném ProviderError nếu lỗi.
+
+        tools = danh sách schema (ToolExecutor.specs_for_model()); execute_tool
+        chạy một tool và trả về ToolCallLog. Không có tools → hành vi cũ y nguyên.
+        Lỗi khi gọi tool (vd model không hỗ trợ) → tự hạ cấp trả lời không tool.
+        """
