@@ -24,6 +24,9 @@ class Message(Base):
             name="ck_messages_post_expression",
         ),
         CheckConstraint("source IN ('ai','fallback')", name="ck_messages_source"),
+        CheckConstraint(
+            "input_source IN ('voice','text')", name="ck_messages_input_source"
+        ),
         Index("ix_messages_conversation_id_id", "conversation_id", "id"),
     )
 
@@ -36,6 +39,9 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     post_expression: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str | None] = mapped_column(Text)                       # 'ai' | 'fallback'
+    input_source: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="text"                        # 'voice' | 'text'
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

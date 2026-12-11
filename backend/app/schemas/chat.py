@@ -1,8 +1,11 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 class ChatRequest(BaseModel):
     conversation_id: int | None = None   # null thì tạo phiên mới
     message: str
+    input_source: Literal["voice", "text"] = "text"   # nguồn gõ/nói (AI Cube Pha 1)
 
     def clean_message(self) -> str:
         """Bỏ khoảng trắng thừa, kiểm tra rỗng và độ dài (gọi sau khi validate)."""

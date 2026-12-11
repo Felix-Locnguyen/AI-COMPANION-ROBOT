@@ -40,7 +40,12 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
         api_key, key_error = None, f"Lỗi giải mã API key: {e}"
 
     # 2. Lưu tin user, commit — kết thúc transaction trước khi chờ AI
-    db.add(Message(conversation_id=conversation.id, role="user", content=text))
+    db.add(Message(
+        conversation_id=conversation.id,
+        role="user",
+        content=text,
+        input_source=request.input_source,   # 'voice' | 'text' (AI Cube Pha 1)
+    ))
     db.commit()
 
     # 3. history_limit tin gần nhất, bỏ cặp đã trả lời bằng fallback,
