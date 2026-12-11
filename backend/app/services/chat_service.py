@@ -1,3 +1,4 @@
+import json
 import time
 
 from sqlalchemy import select
@@ -15,10 +16,41 @@ from app.models import (
     UsageLog,
     User,
 )
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatRequest, ChatResponse, SourceOut
 from app.services import fallback_brain, key_service, prompts
 from app.services.providers import factory
 from app.services.providers.base import ProviderError
+from app.services.tools import ToolExecutor
+from app.services.tools.web import FETCH_PAGE_SPEC, WEB_SEARCH_SPEC, fetch_page, web_search
+
+
+def _build_tool_executor() -> ToolExecutor:
+    """Tool mặc định của AI Cube — Phase 2: web_search + fetch_page (§2)."""
+    return ToolExecutor(
+        [WEB_SEARCH_SPEC, FETCH_PAGE_SPEC],
+        {"web_search": web_search, "fetch_page": fetch_page},
+    )
+
+
+def _extract_sources(executor: ToolExecutor) -> list[SourceOut]:
+    """Nguồn từ lượt web_search MỚI NHẤT (log đã ghi §4) → UI hiển thị link (§2)."""
+    for call in reversed(executor.calls):
+        if call.name != "web_search" or not call.ok:
+            continue
+        try:
+            data = json.loads(call.result)
+        except json.JSONDecodeError:
+            continue
+        sources: list[SourceOut] = []
+        seen: set[str] = set()
+        for item in data.get("results") or []:
+            url = item.get("url") or ""
+            if url and url not in seen:
+                seen.add(url)
+                sources.append(SourceOut(title=item.get("title") or url, url=url))
+        if sources:
+            return sources[:5]
+    return []
 
 
 async def send_message(db: Session, request: ChatRequest, user: User) -> ChatResponse:
@@ -53,8 +85,9 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     history = _build_history(db, conversation.id, setting.history_limit, text)
     db.commit()   # đọc xong → thả connection trước khi chờ AI (đúng đặc tả)
 
-    # 4. Chọn provider qua factory, gọi generate()
-    system_prompt = prompts.build_system_prompt(setting.system_prompt)
+    # 4. Chọn provider qua factory, gọi generate() CÓ tool (web_search/fetch_page)
+    executor = _build_tool_executor()
+    system_prompt = prompts.build_system_prompt(setting.system_prompt, with_tools=True)
     started = time.monotonic()
     error_message = None
     try:
@@ -62,12 +95,14 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
             raise ProviderError(key_error)       # lỗi giải mã key → fallback
         provider = factory.get_provider(provider_name, api_key=api_key)
         result = await provider.generate(
-            model.name, system_prompt, history, setting.temperature
+            model.name, system_prompt, history, setting.temperature,
+            tools=executor.specs_for_model(), execute_tool=executor.execute,
         )
         source = "ai"
         reply, post_expression = result.reply, result.post_expression
         tokens_in, tokens_out = result.input_tokens, result.output_tokens
         message_model_id = model.id
+        open_url = result.open_url
     except ProviderError as e:
         # 5. AI lỗi → dùng fallback_brain
         source = "fallback"
@@ -75,6 +110,7 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
         tokens_in = tokens_out = 0
         message_model_id = None      # fallback thì model_id để trống
         error_message = str(e)
+        open_url = None
 
     latency_ms = int((time.monotonic() - started) * 1000)
 
@@ -103,13 +139,15 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     ))
     db.commit()
 
-    # 8. Trả response
+    # 8. Trả response (kèm nguồn web + nút Mở nếu có — §2)
     return ChatResponse(
         conversation_id=conversation.id,
         message_id=assistant.id,
         reply=reply,
         postExpression=post_expression,
         source=source,
+        sources=_extract_sources(executor) if source == "ai" else [],
+        openUrl=open_url if source == "ai" else None,
     )
 
 

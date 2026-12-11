@@ -2,6 +2,7 @@ import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
+from urllib.parse import urlparse
 
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_chain, wait_fixed
 
@@ -12,6 +13,7 @@ class AIResult:
     post_expression: str
     input_tokens: int = 0
     output_tokens: int = 0
+    open_url: str | None = None      # nút "Mở" phía UI — KHÔNG tự động mở (§2)
 
 
 class ProviderError(Exception):
@@ -25,8 +27,20 @@ class ProviderError(Exception):
 VALID_EXPRESSIONS = ("idle", "happy", "surprised")
 
 
-def parse_ai_reply(raw: str) -> tuple[str, str]:
-    """Ép JSON {reply, postExpression}; postExpression lạ thì dùng idle."""
+def _safe_open_url(value: Any) -> str | None:
+    """openUrl từ model phải là http/https hợp lệ — nếu không thì bỏ (§2)."""
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    parsed = urlparse(url)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return url
+    return None
+
+
+def parse_ai_reply(raw: str) -> tuple[str, str, str | None]:
+    """Ép JSON {reply, postExpression[, openUrl]}; postExpression lạ → idle.
+    openUrl không hợp lệ → None. Trả về (reply, post_expression, open_url)."""
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as e:
@@ -36,7 +50,7 @@ def parse_ai_reply(raw: str) -> tuple[str, str]:
     expr = data.get("postExpression")
     if expr not in VALID_EXPRESSIONS:
         expr = "idle"
-    return data["reply"], expr
+    return data["reply"], expr, _safe_open_url(data.get("openUrl"))
 
 
 def _is_retryable(e: BaseException) -> bool:

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     tts_voice: str = "vi-VN-HoaiMyNeural"  # NamMinh từng bị service chặn (1006) — đã đổi
     tts_max_chars: int = 600              # dài hơn thì đọc tóm tắt
 
+    # Web access (AI Cube Pha 2 — §2)
+    searxng_base_url: str = "http://localhost:8888"   # SearXNG Docker, JSON bật
+    web_search_timeout: float = 8.0       # không được treo app khi SearXNG chậm (§2)
+    web_fetch_timeout: float = 10.0
+    web_fetch_max_chars: int = 8000       # giới hạn nội dung fetch_page
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

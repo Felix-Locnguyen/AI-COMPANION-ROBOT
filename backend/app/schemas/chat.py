@@ -17,6 +17,11 @@ class ChatRequest(BaseModel):
         return text
 
 
+class SourceOut(BaseModel):
+    """Nguồn web cho UI hiển thị link (AI Cube Pha 2)."""
+    title: str
+    url: str
+
 
 class ChatResponse(BaseModel):
     conversation_id: int
@@ -24,3 +29,5 @@ class ChatResponse(BaseModel):
     reply: str
     postExpression: str     # API dùng postExpression, database dùng post_expression
     source: str             # 'ai' | 'fallback'
+    sources: list[SourceOut] = []      # link nguồn từ web_search (nếu có)
+    openUrl: str | None = None         # nút "Mở" — UI KHÔNG tự động mở (§2)

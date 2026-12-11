@@ -93,9 +93,9 @@ class ClaudeProvider(AIProvider):
             )
             if not raw:
                 raise ProviderError("Claude trả về nội dung rỗng")
-            reply, expr = parse_ai_reply(raw)
+            reply, expr, open_url = parse_ai_reply(raw)
             return AIResult(reply=reply, post_expression=expr,
-                            input_tokens=tokens_in, output_tokens=tokens_out)
+                            input_tokens=tokens_in, output_tokens=tokens_out, open_url=open_url)
 
         return await self._generate_once(model, system_prompt, history, temperature)
 
@@ -118,7 +118,7 @@ class ClaudeProvider(AIProvider):
         )
         if not raw:
             raise ProviderError("Claude trả về nội dung rỗng")
-        reply, expr = parse_ai_reply(raw)
+        reply, expr, open_url = parse_ai_reply(raw)
 
         usage = response.usage
         return AIResult(
@@ -126,6 +126,7 @@ class ClaudeProvider(AIProvider):
             post_expression=expr,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
+            open_url=open_url,
         )
 
 

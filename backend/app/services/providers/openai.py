@@ -108,9 +108,9 @@ class OpenAIProvider(AIProvider):
             raw = message.content
             if not raw:
                 raise ProviderError(f"{self._label} trả về nội dung rỗng")
-            reply, expr = parse_ai_reply(raw)
+            reply, expr, open_url = parse_ai_reply(raw)
             return AIResult(reply=reply, post_expression=expr,
-                            input_tokens=tokens_in, output_tokens=tokens_out)
+                            input_tokens=tokens_in, output_tokens=tokens_out, open_url=open_url)
 
         # Vượt số vòng → bỏ tool, trả lời thường một lần cuối
         return await self._generate_once(model, system_prompt, history, temperature)
@@ -140,7 +140,7 @@ class OpenAIProvider(AIProvider):
         raw = response.choices[0].message.content
         if not raw:
             raise ProviderError(f"{self._label} trả về nội dung rỗng")
-        reply, expr = parse_ai_reply(raw)
+        reply, expr, open_url = parse_ai_reply(raw)
 
         usage = response.usage
         return AIResult(
@@ -148,6 +148,7 @@ class OpenAIProvider(AIProvider):
             post_expression=expr,
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,
+            open_url=open_url,
         )
 
 

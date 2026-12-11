@@ -140,9 +140,9 @@ class GeminiProvider(AIProvider):
             raw = response.text
             if not raw:
                 raise ProviderError("Gemini trả về nội dung rỗng")
-            reply, expr = parse_ai_reply(raw)
+            reply, expr, open_url = parse_ai_reply(raw)
             return AIResult(reply=reply, post_expression=expr,
-                            input_tokens=tokens_in, output_tokens=tokens_out)
+                            input_tokens=tokens_in, output_tokens=tokens_out, open_url=open_url)
 
         return await self._generate_once(model, system_prompt, history, temperature)
 
@@ -179,7 +179,7 @@ class GeminiProvider(AIProvider):
         raw = response.text
         if not raw:
             raise ProviderError("Gemini trả về nội dung rỗng")
-        reply, expr = parse_ai_reply(raw)
+        reply, expr, open_url = parse_ai_reply(raw)
 
         usage = response.usage_metadata
         return AIResult(
@@ -187,6 +187,7 @@ class GeminiProvider(AIProvider):
             post_expression=expr,
             input_tokens=(usage.prompt_token_count or 0) if usage else 0,
             output_tokens=(usage.candidates_token_count or 0) if usage else 0,
+            open_url=open_url,
         )
 
 

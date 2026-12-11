@@ -1,0 +1,32 @@
+# SearXNG cho AI Cube (idea.md §2) — BẮT BUỘC bật JSON để backend gọi API.
+use_default_settings: true
+
+server:
+  # Bắt buộc đổi khỏi "ultrasecretkey" (container tự thoát nếu giữ default).
+  # Local-only session signing key — không phải credential bên ngoài.
+  secret_key: "223022cdd026a6ff2b38afd979bdefbf742fb8d718566559e616ec760e3bd8de"
+
+search:
+  formats:
+    - html
+    - json
+
+# Default chỉ bật duckduckgo + google cse (dễ bị rate-limit) — mở thêm engine lành mạnh.
+engines:
+  - name: bing
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: google
+    disabled: false
+  - name: mojeek
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: google cse
+    disabled: false
+
+ui:
+  static_use_default_theme: true

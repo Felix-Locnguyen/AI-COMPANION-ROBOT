@@ -21,6 +21,9 @@ httpx==0.29.0
 faster-whisper==1.2.1    # STT cục bộ, hỗ trợ tiếng Việt
 edge-tts==7.4.2          # TTS qua mạng (đổi được Piper sau)
 
+# Web access (AI Cube — Pha 2)
+html2text==2025.4.15     # HTML → text cho fetch_page
+
 # Kiểm thử
 pytest==9.2.0
 pytest-asyncio==1.5.0
