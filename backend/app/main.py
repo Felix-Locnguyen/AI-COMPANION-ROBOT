@@ -1,3 +1,7 @@
+import logging
+from contextlib import asynccontextmanager
+
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -12,8 +16,29 @@ from app.core.config import get_settings
 from app.core.errors import ModelUnavailableError, NotFoundError
 
 settings = get_settings()
+logger = logging.getLogger("app.startup")
 
-app = FastAPI(title="Cube-Bot MK1 API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Health-check SearXNG lúc khởi động — KHÔNG crash nếu down (§4/§2):
+    web_search sẽ báo lỗi rõ khi được gọi thay vì app chết từ đầu."""
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            res = await client.get(
+                f"{settings.searxng_base_url.rstrip('/')}/search?q=ping&format=json"
+            )
+            res.raise_for_status()
+        logger.info("SearXNG OK (%s)", settings.searxng_base_url)
+    except Exception as e:
+        logger.warning(
+            "SearXNG không phản hồi (%s): %s — web_search sẽ báo lỗi rõ khi dùng",
+            settings.searxng_base_url, e,
+        )
+    yield
+
+
+app = FastAPI(title="Cube-Bot MK1 API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,6 +47,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/health", include_in_schema=False)
+@app.get("/api/health", include_in_schema=False)
+def health():
+    """Endpoint kiểm tra API đang hoạt động; hỗ trợ cả path cũ và path API."""
+    return {"status": "ok"}
 
 
 @app.exception_handler(NotFoundError)
