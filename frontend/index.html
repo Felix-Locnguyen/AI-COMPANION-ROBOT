@@ -106,7 +106,7 @@
 
       <div class="flex flex-col items-start max-w-[90%]">
         <div class="flex items-center gap-2 mb-1">
-          <span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span>
+          <span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span>
           <span class="font-mono text-[10px] text-zinc-500">00:00</span>
         </div>
         <div class="bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm">
@@ -131,6 +131,22 @@
         <button data-prompt="Kiểm tra giao diện màn hình lúc nói chuyện!" class="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700 transition-colors">
           Thử màn hình nói
         </button>
+      </div>
+
+      <!-- Trạng thái hội thoại giọng nói: Ready · Listening · Processing · Speaking (§1) -->
+      <div id="voice-status" class="flex items-center justify-between px-1">
+        <div class="flex items-center gap-2">
+          <span id="voice-state-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="voice-state-text" class="font-mono text-[10px] uppercase tracking-wider text-zinc-500">Ready</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-tts-stop" type="button" class="hidden px-2 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 transition-colors">
+            Dừng phát
+          </button>
+          <button id="btn-tts-replay" type="button" class="hidden px-2 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition-colors">
+            Phát lại
+          </button>
+        </div>
       </div>
 
       <!-- File/image preview above the pill (before send) -->
@@ -264,11 +280,11 @@
               </div>
             </div>
 
-            <!-- Mic (Speech-to-Text — Phase 3) -->
+            <!-- Mic (Speech-to-Text — faster-whisper qua backend; chỉ localhost/HTTPS) -->
             <button
               id="btn-mic"
               type="button"
-              title="Nhập bằng giọng nói (Speech to Text)"
+              title="Nhập bằng giọng nói — chỉ hoạt động trên localhost hoặc HTTPS"
               class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-all"
             >
               <svg xmlns="http://www.w3.org/2000/svg" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

@@ -1,7 +1,7 @@
 // Voice Mode (idea.md — Phase 4): modal xem trước, KHÔNG có audio pipeline.
 // initVoiceMode({ onSubmitText }) · openVoiceLive() · closeVoiceLive()
 
-import { stopSpeech } from './speech.js';
+import { stopRecordingIfActive } from './voiceInput.js';
 
 let onSubmitText = () => {};
 let voiceMuted = true; // mock: mặc định tắt mic (mic-off icon)
@@ -34,7 +34,7 @@ export function initVoiceMode({ onSubmitText: handle } = {}) {
 }
 
 export function openVoiceLive() {
-  stopSpeech(); // mở modal → dừng STT đang chạy
+  stopRecordingIfActive(); // mở modal → dừng ghi âm đang chạy
 
   const badge = document.getElementById('current-model-badge');
   document.getElementById('voice-modal-model').textContent = badge ? badge.textContent : 'Mặc định';
@@ -47,7 +47,7 @@ export function openVoiceLive() {
 }
 
 export function closeVoiceLive() {
-  stopSpeech(); // đóng modal → dừng STT đang chạy
+  stopRecordingIfActive(); // đóng modal → dừng ghi âm đang chạy
   document.getElementById('voice-live-modal').classList.add('hidden');
   document.getElementById('voice-type-input').value = '';
 }

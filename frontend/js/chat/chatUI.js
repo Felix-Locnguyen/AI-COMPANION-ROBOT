@@ -42,7 +42,7 @@
       meta.className = 'flex items-center gap-2 mb-1';
       meta.innerHTML = isUser
         ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
-        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">ROBOT AI</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
+        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
 
       const bubble = document.createElement('div');
       bubble.className = isUser

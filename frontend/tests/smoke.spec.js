@@ -11,6 +11,7 @@ test.describe('Cube-Bot frontend smoke', () => {
     await expect(page.locator('#btn-action')).toBeVisible();
     await expect(page.locator('#btn-mic')).toBeVisible();
     await expect(page.locator('#btn-think')).toBeVisible();
+    await expect(page.locator('#voice-state-text')).toHaveText('Ready');
   });
 
   test('dropdown Đổi Não nạp từ GET /providers + GET /models', async ({ page }) => {
@@ -61,7 +62,7 @@ test.describe('Cube-Bot frontend smoke', () => {
     await page.click('#btn-action');
 
     const lastMsg = page.locator('#chat-messages > div').last();
-    await expect(lastMsg).toContainText('ROBOT AI', { timeout: 240_000 });
+    await expect(lastMsg).toContainText('AI Cube', { timeout: 240_000 });
     // Chip nguồn: AI THẬT (Ollama sống) hoặc MÔ PHỎNG (fallback) — cả hai đều đạt
     await expect(lastMsg.locator('[data-source-chip]')).toHaveText(/AI THẬT|MÔ PHỎNG/);
 

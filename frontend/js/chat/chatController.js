@@ -9,11 +9,22 @@ import {
   appendTypingIndicator,
   removeTypingIndicator,
 } from './chatUI.js';
-import { sendChatMessage, setModel } from '../api/robotApi.js';
+import { sendChatMessage, setModel, fetchVoiceConfig, transcribeAudio } from '../api/robotApi.js';
 import { initBrainDropdown } from './brainDropdown.js';
 import { initAttachment, hasAttachment, clearAttachment } from './attachment.js';
-import { initSpeech } from './speech.js';
 import { initVoiceMode, openVoiceLive } from './voiceMode.js';
+import {
+  setVoiceState,
+  getVoiceState,
+  onVoiceStateChange,
+} from './voiceStatus.js';
+import {
+  configureVoiceInput,
+  isRecording,
+  startRecording,
+  stopRecording,
+} from './voiceInput.js';
+import { initTtsPlayer, speak } from './ttsPlayer.js';
 import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
@@ -119,19 +130,9 @@ function resetInput() {
   updateActionButtonState();
 }
 
-async function handleChatSubmit(e) {
-  e.preventDefault();
-  const text = chatInputEl.value.trim();
-
-  // Tệp đính kèm KHÔNG được gửi (locked decision) — chỉ strip preview, text mới đi API
-  if (hasAttachment()) clearAttachment();
-  if (!text) return;
-
-  resetInput();
-  chatInputEl.disabled = true;
-  actionBtnEl.disabled = true;
-
-  appendMessage('user', text);
+/** Một lượt chat dùng chung (text + voice). Trả data hoặc null khi lỗi. */
+async function runChatTurn(text, inputSource = 'text', appendUser = true) {
+  if (appendUser) appendMessage('user', text);
   appendTypingIndicator();
 
   // Switch screen to thinking while waiting for AI response
@@ -139,24 +140,17 @@ async function handleChatSubmit(e) {
 
   let data;
   try {
-    data = await sendChatMessage(text, conversationId);
+    data = await sendChatMessage(text, conversationId, inputSource);
   } catch (err) {
     removeTypingIndicator();
-    chatInputEl.disabled = false;
-    actionBtnEl.disabled = false;
-    chatInputEl.focus();
     setRobotExpression('idle');
     showToast(err instanceof TypeError
       ? 'Không kết nối được backend — kiểm tra server đã chạy (http://localhost:8000).'
       : `Lỗi gửi tin: ${err.message}`, 'error');
-    return;
+    return null;
   }
 
   removeTypingIndicator();
-  chatInputEl.disabled = false;
-  actionBtnEl.disabled = false;
-  chatInputEl.focus();
-
   conversationId = data.conversation_id;
   applyModelToConversation();          // áp model đã chọn trước đó (pending)
 
@@ -169,6 +163,105 @@ async function handleChatSubmit(e) {
 
   // source: 'ai' (trả lời thật) | 'fallback' (mô phỏng) → hiện chip tương ứng
   appendMessage('robot', replyText, '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]', data.source);
+  return data;
+}
+
+async function handleChatSubmit(e) {
+  e.preventDefault();
+  const text = chatInputEl.value.trim();
+
+  // Tệp đính kèm KHÔNG được gửi (locked decision) — chỉ strip preview, text mới đi API
+  if (hasAttachment()) clearAttachment();
+  if (!text) return;
+
+  resetInput();
+  chatInputEl.disabled = true;
+  actionBtnEl.disabled = true;
+  setVoiceState('processing');
+  const data = await runChatTurn(text, 'text');
+  chatInputEl.disabled = false;
+  actionBtnEl.disabled = false;
+
+  if (data) {
+    try {
+      await speak(data.reply);  // Đọc câu trả lời cho cả lượt chat nhập bằng text
+    } catch {
+      setVoiceState('ready');
+      showToast('Không phát được giọng nói — câu trả lời vẫn hiển thị.', 'info');
+    }
+  } else {
+    setVoiceState('ready');
+  }
+  chatInputEl.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Giọng nói (AI Cube Pha 1 — §1)
+// ---------------------------------------------------------------------------
+
+/** Mic: bấm để bắt đầu ghi, bấm lại để dừng (§1). */
+async function handleMicClick() {
+  const state = getVoiceState();
+  if (state === 'speaking' || state === 'processing') return;   // đang nói/thinking thì tắt mic
+
+  if (isRecording()) {
+    const blob = await stopRecording();
+    await processVoiceBlob(blob);
+    return;
+  }
+  try {
+    await startRecording();          // lỗi quyền mic → ném Error kèm hướng dẫn
+    setVoiceState('listening');
+  } catch (err) {
+    showToast(err.message, 'error'); // hướng dẫn cấp quyền + ghi chú localhost/HTTPS
+    setVoiceState('ready');
+  }
+}
+
+/** Dừng ghi vì im lặng ~1.5s → xử lý như nhau với dừng thủ công. */
+async function processAutoStopped(e) {
+  if (getVoiceState() !== 'listening') return;
+  await processVoiceBlob(e.detail && e.detail.blob);
+}
+
+/** STT xong → hiện tin NGAY → gửi AI (voice) → đọc reply (§1). */
+async function processVoiceBlob(blob) {
+  if (!blob) {
+    setVoiceState('ready');
+    return;
+  }
+  setVoiceState('processing');
+
+  let text;
+  try {
+    text = await transcribeAudio(blob);
+  } catch (err) {
+    // "Không nghe rõ — mời bạn nói lại." (400) hoặc lỗi STT — KHÔNG đoán nội dung
+    showToast(err.message, 'error');
+    setVoiceState('ready');
+    return;
+  }
+
+  appendMessage('user', text);       // hiện trước khi AI trả lời (§1)
+
+  chatInputEl.disabled = true;
+  actionBtnEl.disabled = true;
+  const data = await runChatTurn(text, 'voice', false);
+  chatInputEl.disabled = false;
+  actionBtnEl.disabled = false;
+
+  if (!data) {
+    setVoiceState('ready');
+    return;
+  }
+
+  try {
+    await speak(data.reply);         // onSpeakStart → 'speaking', onSpeakEnd → 'ready'
+  } catch {
+    setVoiceState('ready');
+    // TTS lỗi → câu trả lời vẫn hiển thị dưới dạng text (§1)
+    showToast('Không phát được giọng nói — câu trả lời vẫn hiển thị.', 'info');
+  }
 }
 
 // Chat event wiring
@@ -194,19 +287,27 @@ updateActionButtonState();
 // Đổi model qua dropdown "Đổi Não" (thay cho #model-select + modal key)
 initBrainDropdown(handleModelChange);
 
-// Đính kèm tệp (preview-only) + Mic Speech-to-Text (Phase 3)
+// Đính kèm tệp (preview-only)
 initAttachment({ onChange: updateActionButtonState });
-initSpeech({
-  onTranscript: (transcript) => {
-    chatInputEl.value = chatInputEl.value
-      ? `${chatInputEl.value} ${transcript}`
-      : transcript;
-    resizeInput();
-    updateActionButtonState();
-  },
-});
 
-// Voice Mode modal (Phase 4): Type + Enter → gửi qua chat flow hiện tại
+// Giọng nói (AI Cube Pha 1): trạng thái · mic · TTS · cấu hình từ .env backend
+document.getElementById('btn-mic').addEventListener('click', handleMicClick);
+document.addEventListener('voice:auto-stopped', processAutoStopped);
+initTtsPlayer({
+  speakStart: () => setVoiceState('speaking'),
+  speakEnd: () => setVoiceState('ready'),
+});
+onVoiceStateChange((state) => {
+  // Tắt mic khi AI đang nói / đang xử lý — robot không nghe chính giọng mình (§1)
+  const mic = document.getElementById('btn-mic');
+  mic.disabled = state === 'speaking' || state === 'processing';
+  mic.classList.toggle('opacity-40', mic.disabled);
+});
+fetchVoiceConfig()
+  .then(configureVoiceInput)
+  .catch(() => { /* backend chưa chạy → giữ mặc định 1500ms */ });
+
+// Voice Mode modal: Type + Enter → gửi qua chat flow hiện tại
 initVoiceMode({
   onSubmitText: (value) => {
     chatInputEl.value = value;
