@@ -162,7 +162,11 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   triggerSpeakingMode(speakDuration, postExpr);
 
   // source: 'ai' (trả lời thật) | 'fallback' (mô phỏng) → hiện chip tương ứng
-  appendMessage('robot', replyText, '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]', data.source);
+  // extras: link nguồn web_search + nút Mở (openUrl) — không tự động mở (§2)
+  appendMessage('robot', replyText, '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]', data.source, {
+    sources: data.sources,
+    openUrl: data.openUrl,
+  });
   return data;
 }
 

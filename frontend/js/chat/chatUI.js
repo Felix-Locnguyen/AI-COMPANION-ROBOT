@@ -33,7 +33,7 @@
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
 
-    export function appendMessage(role, text, badgeText = null, source = null) {
+    export function appendMessage(role, text, badgeText = null, source = null, extras = null) {
       const wrapper = document.createElement('div');
       const isUser = role === 'user';
       wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
@@ -52,6 +52,36 @@
 
       wrapper.appendChild(meta);
       wrapper.appendChild(bubble);
+
+      // Nguồn web từ web_search — link hiển thị, voice chỉ đọc tên nguồn (§2)
+      const sources = extras && extras.sources;
+      if (Array.isArray(sources) && sources.length > 0) {
+        const srcBox = document.createElement('div');
+        srcBox.className = 'mt-1 flex flex-col gap-0.5 max-w-full';
+        sources.forEach((s) => {
+          const a = document.createElement('a');
+          a.href = s.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.className = 'font-mono text-[10px] text-sky-400 hover:underline truncate max-w-[300px]';
+          a.textContent = `↗ ${s.title || s.url}`;
+          srcBox.appendChild(a);
+        });
+        wrapper.appendChild(srcBox);
+      }
+
+      // Nút "Mở" — CHỈ mở khi người dùng bấm, không bao giờ tự động (§2)
+      if (extras && extras.openUrl) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'mt-1.5 self-start px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition-colors';
+        openBtn.textContent = 'Mở';
+        openBtn.title = extras.openUrl;
+        openBtn.addEventListener('click', () => {
+          window.open(extras.openUrl, '_blank', 'noopener,noreferrer');
+        });
+        wrapper.appendChild(openBtn);
+      }
 
       if (badgeText) {
         const badge = document.createElement('div');
