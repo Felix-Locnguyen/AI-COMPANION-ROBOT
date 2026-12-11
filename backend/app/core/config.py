@@ -20,6 +20,16 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     ai_timeout_seconds: float = 30.0
 
+    # Giọng nói (AI Cube — Pha 1, §4: cấu hình nằm trong .env)
+    silence_timeout_ms: int = 1500        # tự dừng ghi sau ~1.5s im lặng
+    stt_model_size: str = "small"         # faster-whisper: tiny/base/small/medium...
+    stt_language: str = "vi"
+    stt_min_avg_logprob: float = -1.5     # thấp hơn → tín hiệu không rõ, mời nói lại
+    stt_max_bytes: int = 5 * 1024 * 1024  # giới hạn upload âm thanh
+    tts_engine: str = "edge"              # edge | piper (piper chưa cài)
+    tts_voice: str = "vi-VN-HoaiMyNeural"  # NamMinh từng bị service chặn (1006) — đã đổi
+    tts_max_chars: int = 600              # dài hơn thì đọc tóm tắt
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
