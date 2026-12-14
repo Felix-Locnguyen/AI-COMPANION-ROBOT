@@ -1,7 +1,19 @@
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.models import AiModel, AiProvider
 from app.services.providers import factory
+
+
+def _force_thieu_key_env(monkeypatch):
+    """Các test này giả định provider THIẾU key — không phụ thuộc .env cục bộ
+    (máy dev có thể đã điền GEMINI_API_KEY/OPENAI_API_KEY thật)."""
+    from app.services import key_service
+    settings = get_settings().model_copy(
+        update={"gemini_api_key": None, "openai_api_key": None}
+    )
+    monkeypatch.setattr(factory, "get_settings", lambda: settings)
+    monkeypatch.setattr(key_service, "get_settings", lambda: settings)
 
 
 def _chat(client, message, conversation_id=None):
@@ -9,14 +21,15 @@ def _chat(client, message, conversation_id=None):
                        json={"conversation_id": conversation_id, "message": message})
 
 
-def test_list_models_loai_provider_thieu_key(client):
+def test_list_models_loai_provider_thieu_key(client, monkeypatch):
+    _force_thieu_key_env(monkeypatch)
     res = client.get("/api/models")
     assert res.status_code == 200
     models = res.json()
     names = {(m["provider"], m["name"]) for m in models}
 
     # .env: GEMINI/OPENAI key rỗng, 6 hãng khác chưa có key DB → loại; ollama giữ
-    assert ("gemini", "gemini-3-flash-preview") not in names
+    assert ("gemini", "gemini-3.5-flash") not in names
     assert ("openai", "gpt-4o-mini") not in names
     assert ("anthropic", "claude-sonnet-5-5") not in names
     assert ("ollama", "qwen3:8b") in names
@@ -58,8 +71,9 @@ def test_doi_model_inactive_400(client, fake_ai, db):
     assert res.status_code == 400
 
 
-def test_doi_model_provider_thieu_key_400(client, fake_ai, db):
+def test_doi_model_provider_thieu_key_400(client, fake_ai, db, monkeypatch):
     """Quyết định đã duyệt: model provider thiếu key → 400, không nhận rồi để fallback."""
+    _force_thieu_key_env(monkeypatch)
     conv = _chat(client, "hi").json()["conversation_id"]
     gemini = db.scalar(select(AiModel).join(AiProvider)
                        .where(AiProvider.name == "gemini"))

@@ -1,9 +1,14 @@
 """AI Cube Pha 1 — STT/TTS (engine fake, không mạng/không mic), cấu hình,
 input_source, thời điểm trong system prompt."""
+import logging
+import sys
+import types
 from datetime import datetime
 
+import pytest
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.models import Message
 from app.services import stt as stt_service
 from app.services import tts as tts_service
@@ -100,6 +105,122 @@ def test_tts_text_rong_422(client, monkeypatch):
     monkeypatch.setattr(tts_service, "get_engine", lambda: FakeTTSEngine())
     res = client.post("/api/tts", json={"text": "   "})
     assert res.status_code == 422
+
+
+# ---------- EdgeTTSEngine: T1 timeout/retry · T2 chunking (không mạng) ----------
+
+def _make_edge_tts(modes, audio=b"MP3"):
+    """Giả module edge_tts: modes theo thứ tự từng lần Construct Communicate;
+    mode cuối lặp lại. 'ok' → audio, 'raise' → lỗi mạng, 'hang' → treo."""
+    state = {"texts": []}
+
+    class _Communicate:
+        def __init__(self, text, voice=None):
+            self._text = text
+            state["texts"].append(text)
+
+        async def stream(self):
+            mode = modes[min(len(state["texts"]) - 1, len(modes) - 1)]
+            if mode == "raise":
+                raise RuntimeError("mạng sập")
+            if mode == "hang":
+                import asyncio
+                await asyncio.sleep(30)         # wait_for phải cắt
+            yield {"type": "audio", "data": audio}
+
+    mod = types.SimpleNamespace(Communicate=_Communicate, state=state)
+    return mod
+
+
+def _inject_edge_tts(monkeypatch, modes, audio=b"MP3"):
+    mod = _make_edge_tts(modes, audio)
+    monkeypatch.setitem(sys.modules, "edge_tts", mod)
+    monkeypatch.setattr(tts_service, "_RETRY_DELAYS", (0, 0))   # test không chờ
+    return mod
+
+
+@pytest.mark.asyncio
+async def test_edge_tts_retry_rtoi_thanh_cong(monkeypatch):
+    """Lỗi mạng lần 1 → thử lại lần 2 thành công (T1)."""
+    mod = _inject_edge_tts(monkeypatch, ["raise", "ok"])
+    engine = tts_service.EdgeTTSEngine("vi-VN-Test")
+
+    result = await engine.synth("Xin chào.")
+    assert result == b"MP3"
+    assert len(mod.state["texts"]) == 2         # đúng 2 lần thử
+
+
+@pytest.mark.asyncio
+async def test_edge_tts_luon_that_bai_nem_ttser(monkeypatch):
+    """3 lần thử đều lỗi → TTSError (→500), không treo vô hạn (T1)."""
+    _inject_edge_tts(monkeypatch, ["raise"])
+    engine = tts_service.EdgeTTSEngine("vi-VN-Test")
+
+    with pytest.raises(tts_service.TTSError) as exc:
+        await engine.synth("hello")
+    assert "mạng sập" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_edge_tts_timeout_nem_ttser(monkeypatch):
+    """Stream treo quá tts_timeout_seconds → TTSError sau 3 lần thử (T1)."""
+    _inject_edge_tts(monkeypatch, ["hang"])
+    settings = get_settings().model_copy(update={"tts_timeout_seconds": 0.05})
+    monkeypatch.setattr(tts_service, "get_settings", lambda: settings)
+    engine = tts_service.EdgeTTSEngine("vi-VN-Test")
+
+    with pytest.raises(tts_service.TTSError) as exc:
+        await engine.synth("hello")
+    assert "timeout" in str(exc.value)
+
+
+def test_split_for_tts():
+    """T2: câu ngắn được GÓI ≤300; vượt limit thì cắt ở ranh câu; không dấu → hard-split."""
+    # Câu ngắn → gói chung 1 phần
+    parts = tts_service.split_for_tts("Câu một. Câu hai! Câu ba; Câu bốn?")
+    assert parts == ["Câu một. Câu hai! Câu ba; Câu bốn?"]
+
+    # Nhiều câu dài → cắt theo ranh câu khi vượt max_chars
+    long_text = "Đây là câu rất dài chứa nhiều thông tin. " * 12
+    parts = tts_service.split_for_tts(long_text)
+    assert len(parts) > 1
+    assert all(len(p) <= 300 for p in parts)
+    assert all(p.endswith(".") for p in parts)      # cắt ở ranh câu
+
+    # Không dấu kết câu → hard-split theo ký tự
+    long_no_punct = "x" * 400
+    parts = tts_service.split_for_tts(long_no_punct)
+    assert all(len(p) <= 300 for p in parts)
+    assert "".join(parts) == long_no_punct
+
+
+@pytest.mark.asyncio
+async def test_tts_chunk_sau_that_bai_tra_audio_mot_phan(monkeypatch, caplog):
+    """Chunk 2 lỗi (sau retry) → trả audio chunk 1 + warning, KHÔNG 500 (T2)."""
+    monkeypatch.setattr(
+        tts_service, "split_for_tts", lambda text, max_chars=300: ["AAA", "BBB"]
+    )
+    mod = _inject_edge_tts(monkeypatch, ["ok", "raise"])
+    engine = tts_service.EdgeTTSEngine("vi-VN-Test")
+
+    with caplog.at_level(logging.WARNING, logger="app.tts"):
+        result = await engine.synth("nội dung")
+    assert result == b"MP3"                     # chỉ chunk 1
+    assert len(mod.state["texts"]) == 1 + 3     # chunk1 ×1 + chunk2 ×3 lần thử
+    assert any("một phần" in r.message for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_tts_chunk_dau_that_bai_nem_ttser(monkeypatch):
+    """Chunk ĐẦU lỗi → không có gì để đọc → TTSError (→500)."""
+    monkeypatch.setattr(
+        tts_service, "split_for_tts", lambda text, max_chars=300: ["AAA", "BBB"]
+    )
+    _inject_edge_tts(monkeypatch, ["raise"])
+    engine = tts_service.EdgeTTSEngine("vi-VN-Test")
+
+    with pytest.raises(tts_service.TTSError):
+        await engine.synth("nội dung")
 
 
 # ---------- làm sạch text trước khi đọc (§1) ----------

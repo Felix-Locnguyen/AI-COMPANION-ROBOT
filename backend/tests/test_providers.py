@@ -57,7 +57,8 @@ def test_ollama_classify():
     assert classify_ollama(ResponseError("srv", 503)).retryable is True
     assert classify_ollama(ResponseError("rate", 429)).retryable is True
     assert classify_ollama(ResponseError("bad", 400)).retryable is False
-    assert classify_ollama(httpx.ReadTimeout("chậm")).retryable is True
+    # Timeout local KHÔNG retry — retry cùng budget 30s với model chậm chỉ kéo dài chờ
+    assert classify_ollama(httpx.ReadTimeout("chậm")).retryable is False
     assert classify_ollama(ValueError("lạ")).retryable is False
 
 
@@ -105,6 +106,21 @@ async def test_ollama_generate_mock(monkeypatch):
     assert kwargs["options"] == {"temperature": 0.5}
     assert kwargs["messages"][0] == {"role": "system", "content": "system đây"}
     assert kwargs["messages"][-1] == {"role": "assistant", "content": "trước"}
+
+
+@pytest.mark.asyncio
+async def test_ollama_timeout_khong_retry(monkeypatch):
+    """Timeout local → ProviderError ngay lần 1 (không retry 4 lần ~127s)."""
+    provider = OllamaProvider(base_url="http://localhost:11434", timeout_seconds=1.0)
+    chat = AsyncMock(side_effect=httpx.ReadTimeout("chậm"))
+    monkeypatch.setattr(type(provider._client), "chat", chat)
+
+    with pytest.raises(ProviderError) as exc:
+        await provider.generate(
+            "qwen3:8b", "system", [{"role": "user", "content": "hi"}], 0.5
+        )
+    assert exc.value.retryable is False
+    assert chat.await_count == 1          # trước đây sẽ là 4 lần
 
 
 # ---------- factory ----------

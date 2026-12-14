@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     default_model: str = "qwen3:8b"
     cors_origins: str = "http://localhost:5173"
     ai_timeout_seconds: float = 30.0
+    ai_total_timeout_seconds: float = 60.0   # trần TỔNG 1 lượt chat (chờ AI + tool)
 
     # Giọng nói (AI Cube — Pha 1, §4: cấu hình nằm trong .env)
     silence_timeout_ms: int = 1500        # tự dừng ghi sau ~1.5s im lặng
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
     tts_engine: str = "edge"              # edge | piper (piper chưa cài)
     tts_voice: str = "vi-VN-HoaiMyNeural"  # NamMinh từng bị service chặn (1006) — đã đổi
     tts_max_chars: int = 600              # dài hơn thì đọc tóm tắt
+    tts_timeout_seconds: float = 15.0     # trần mỗi lần thử edge-tts (1 chunk)
 
     # Web access (AI Cube Pha 2 — §2)
     searxng_base_url: str = "http://localhost:8888"   # SearXNG Docker, JSON bật

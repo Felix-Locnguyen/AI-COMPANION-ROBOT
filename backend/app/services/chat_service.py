@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 
@@ -90,14 +91,25 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     system_prompt = prompts.build_system_prompt(setting.system_prompt, with_tools=True)
     started = time.monotonic()
     error_message = None
+    total_timeout = get_settings().ai_total_timeout_seconds
     try:
         if key_error:
             raise ProviderError(key_error)       # lỗi giải mã key → fallback
         provider = factory.get_provider(provider_name, api_key=api_key)
-        result = await provider.generate(
-            model.name, system_prompt, history, setting.temperature,
-            tools=executor.specs_for_model(), execute_tool=executor.execute,
-        )
+        try:
+            # Trần TỔNG 1 lượt (retry × tool rounds có thể chạm hàng phút) —
+            # quá hạn → ProviderError → fallback ở nhánh except dưới.
+            result = await asyncio.wait_for(
+                provider.generate(
+                    model.name, system_prompt, history, setting.temperature,
+                    tools=executor.specs_for_model(), execute_tool=executor.execute,
+                ),
+                timeout=total_timeout,
+            )
+        except TimeoutError as te:               # asyncio.TimeoutError is TimeoutError
+            raise ProviderError(
+                f"AI quá thời gian chờ ({total_timeout:g}s)", retryable=False
+            ) from te
         source = "ai"
         reply, post_expression = result.reply, result.post_expression
         tokens_in, tokens_out = result.input_tokens, result.output_tokens

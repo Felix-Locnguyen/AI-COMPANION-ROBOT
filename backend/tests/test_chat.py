@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from sqlalchemy import select
 
 from app.models import Message, UsageLog
@@ -86,3 +89,37 @@ def test_chat_ai_loi_fallback(client, fake_ai, db):
     assert log.status == "error"
     assert log.error_message == "hụt key"
     assert log.model_id is not None                   # usage_logs.model_id NOT NULL
+
+
+def test_chat_tre_hang_roi_fallback_trong_ngan_sach(client, db, monkeypatch):
+    """Trần TỔNG 1 lượt chat (ai_total_timeout_seconds): generate treo →
+    fallback trong ngân sách thay vì chờ hàng phút (S1)."""
+    from app.core.config import get_settings
+    from app.services import chat_service
+    from app.services.providers import factory
+    from app.services.providers.base import AIProvider, AIResult
+
+    class HangingProvider(AIProvider):
+        async def generate(self, model, system_prompt, history, temperature,
+                           tools=None, execute_tool=None):
+            await asyncio.sleep(5)          # treo lâu hơn ngân sách → bị wait_for cắt
+            return AIResult(reply="không bao giờ tới", post_expression="idle")
+
+    monkeypatch.setattr(
+        factory, "get_provider", lambda name, api_key=None: HangingProvider()
+    )
+    settings = get_settings().model_copy(update={"ai_total_timeout_seconds": 0.05})
+    monkeypatch.setattr(chat_service, "get_settings", lambda: settings)
+
+    started = time.monotonic()
+    res = _post(client, "câu hỏi khó gì đó")
+    elapsed = time.monotonic() - started
+
+    assert res.status_code == 200
+    data = res.json()
+    assert data["source"] == "fallback"
+    assert elapsed < 2                      # không chờ 5s, càng không 127s
+
+    log = db.scalar(select(UsageLog))
+    assert log.status == "error"
+    assert "quá thời gian" in (log.error_message or "")

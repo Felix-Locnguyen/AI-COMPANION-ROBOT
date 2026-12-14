@@ -122,7 +122,8 @@ class OllamaProvider(AIProvider):
 
 
 def _classify(e: Exception) -> ProviderError:
-    """Chỉ timeout, 429 và 5xx được thử lại."""
+    """Chỉ 429 và 5xx được thử lại; timeout local KHÔNG retry (retry cùng
+    budget 30s với model chậm là vô ích — chỉ kéo dài thời gian chờ người dùng)."""
     if isinstance(e, ResponseError):
         code = e.status_code
         return ProviderError(
@@ -130,5 +131,5 @@ def _classify(e: Exception) -> ProviderError:
             retryable=code == 429 or (isinstance(code, int) and code >= 500),
         )
     if isinstance(e, httpx.TimeoutException):
-        return ProviderError(f"Ollama timeout: {e}", retryable=True)
+        return ProviderError(f"Ollama timeout: {e}", retryable=False)
     return ProviderError(f"Lỗi Ollama không xác định: {e}")
