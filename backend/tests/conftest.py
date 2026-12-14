@@ -43,10 +43,17 @@ def db(test_engine):
 
 
 @pytest.fixture()
-def client(db):
+def client(db, test_engine, monkeypatch):
     def override_get_db():
         yield db
     app.dependency_overrides[get_db] = override_get_db
+    # Endpoint /api/chat/stream tự mở SessionLocal (FastAPI đóng Depends get_db
+    # TRƯỚC khi body stream được gửi) → trỏ sessionmaker của endpoint về test DB.
+    from app.api import chat as chat_api
+    monkeypatch.setattr(
+        chat_api, "SessionLocal",
+        sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False),
+    )
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

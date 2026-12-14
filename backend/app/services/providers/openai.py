@@ -1,5 +1,5 @@
 import json
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from openai import (
     APIConnectionError,
@@ -11,6 +11,7 @@ from openai import (
 from app.services.providers.base import (
     AIProvider,
     AIResult,
+    AIStreamChunk,
     ProviderError,
     parse_ai_reply,
     retrying,
@@ -49,6 +50,178 @@ class OpenAIProvider(AIProvider):
             with attempt:
                 return await self._generate_once(model, system_prompt, history, temperature)
         raise ProviderError(f"Không gọi được {self._label}")   # không tới được (reraise=True)
+
+    # ------------------------------------------------------------------
+    # Streaming (S4) — yield delta (JSON thô) rồi đúng một chunk result.
+    # Retry CHỈ trước delta đầu; sau khi stream lỗi → không retry, không hạ cấp.
+    # ------------------------------------------------------------------
+
+    async def generate_stream(self, model, system_prompt, history, temperature,
+                              tools=None, execute_tool=None) -> AsyncIterator[AIStreamChunk]:
+        started = False
+        if tools and execute_tool is not None:
+            try:
+                async for attempt in retrying():
+                    with attempt:
+                        async for chunk in self._stream_with_tools(
+                            model, system_prompt, history, temperature,
+                            tools, execute_tool,
+                        ):
+                            started = True
+                            yield chunk
+                        return
+            except ProviderError as e:
+                if started:
+                    raise               # đã stream một phần → không retry/không hạ cấp
+                if e.retryable:
+                    raise
+                # Không retryable (model từ chối tool) → hạ cấp: trả lời thường
+        if started:
+            return
+        async for attempt in retrying():
+            with attempt:
+                async for chunk in self._stream_once(model, system_prompt, history, temperature):
+                    started = True
+                    yield chunk
+                return
+        raise ProviderError(f"Không gọi được {self._label}")
+
+    async def _create_stream(self, **kwargs):
+        """create(stream=True) + stream_options; endpoint tương thích từ chối
+        stream_options (400) → thử lại một lần không có (usage=0)."""
+        try:
+            return await self._client.chat.completions.create(
+                stream=True, stream_options={"include_usage": True}, **kwargs
+            )
+        except APIStatusError as e:
+            if e.status_code == 400 and "stream_options" in str(e):
+                return await self._client.chat.completions.create(stream=True, **kwargs)
+            raise
+
+    async def _stream_with_tools(self, model, system_prompt, history, temperature,
+                                 tools, execute_tool) -> AsyncIterator[AIStreamChunk]:
+        system = self._system(system_prompt)
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}] + [
+            {"role": m["role"], "content": m["content"]} for m in history
+        ]
+        tokens_in = tokens_out = 0
+        yielded = False
+
+        for _ in range(MAX_TOOL_ROUNDS):
+            tool_acc: dict[int, dict[str, str]] = {}
+            raw_parts: list[str] = []
+            round_has_tool_call = False
+            try:
+                stream = await self._create_stream(
+                    model=model, messages=messages, temperature=temperature, tools=tools,
+                )
+                async for chunk in stream:
+                    if chunk.usage:                    # chỉ chunk cuối có usage
+                        tokens_in = chunk.usage.prompt_tokens or 0
+                        tokens_out = chunk.usage.completion_tokens or 0
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta
+                    if delta and delta.tool_calls:
+                        round_has_tool_call = True
+                        for tc in delta.tool_calls:
+                            acc = tool_acc.setdefault(
+                                tc.index, {"id": "", "name": "", "arguments": ""}
+                            )
+                            if tc.id:
+                                acc["id"] = tc.id
+                            if tc.function:
+                                if tc.function.name:
+                                    acc["name"] = tc.function.name
+                                if tc.function.arguments:
+                                    acc["arguments"] += tc.function.arguments
+                    if delta and delta.content and not round_has_tool_call:
+                        raw_parts.append(delta.content)
+                        yielded = True
+                        yield AIStreamChunk(delta=delta.content)
+            except Exception as e:
+                err = _classify(e, self._label)
+                if yielded:
+                    err.retryable = False       # đã gửi text → không được retry
+                raise err
+
+            if tool_acc:
+                # Round có tool_calls → thực thi; content round này (≈ rỗng) bỏ.
+                messages.append({
+                    "role": "assistant",
+                    "content": "".join(raw_parts),
+                    "tool_calls": [
+                        {"id": tool_acc[i]["id"] or f"call_{i}", "type": "function",
+                         "function": {"name": tool_acc[i]["name"],
+                                      "arguments": tool_acc[i]["arguments"] or "{}"}}
+                        for i in sorted(tool_acc)
+                    ],
+                })
+                for i in sorted(tool_acc):
+                    try:
+                        args = json.loads(tool_acc[i]["arguments"] or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    log = await execute_tool(tool_acc[i]["name"], args)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_acc[i]["id"] or f"call_{i}",
+                        "content": log.result,
+                    })
+                continue
+
+            raw = "".join(raw_parts)
+            if not raw:
+                raise ProviderError(f"{self._label} trả về nội dung rỗng")
+            reply, expr, open_url = parse_ai_reply(raw)
+            yield AIStreamChunk(result=AIResult(
+                reply=reply, post_expression=expr,
+                input_tokens=tokens_in, output_tokens=tokens_out, open_url=open_url,
+            ))
+            return
+
+        # Vượt số vòng → trả lời thường một lần cuối (stream)
+        async for chunk in self._stream_once(model, system_prompt, history, temperature):
+            yield chunk
+
+    async def _stream_once(self, model, system_prompt, history, temperature,
+                           ) -> AsyncIterator[AIStreamChunk]:
+        messages = [{"role": "system", "content": self._system(system_prompt)}] + [
+            {"role": m["role"], "content": m["content"]} for m in history
+        ]
+        tokens_in = tokens_out = 0
+        yielded = False
+        raw_parts: list[str] = []
+        try:
+            stream = await self._create_stream(
+                model=model, messages=messages, temperature=temperature,
+                response_format={"type": "json_object"},
+            )
+            async for chunk in stream:
+                if chunk.usage:
+                    tokens_in = chunk.usage.prompt_tokens or 0
+                    tokens_out = chunk.usage.completion_tokens or 0
+                if not chunk.choices:
+                    continue
+                content = chunk.choices[0].delta.content
+                if content:
+                    raw_parts.append(content)
+                    yielded = True
+                    yield AIStreamChunk(delta=content)
+        except Exception as e:
+            err = _classify(e, self._label)
+            if yielded:
+                err.retryable = False
+            raise err
+
+        raw = "".join(raw_parts)
+        if not raw:
+            raise ProviderError(f"{self._label} trả về nội dung rỗng")
+        reply, expr, open_url = parse_ai_reply(raw)
+        yield AIStreamChunk(result=AIResult(
+            reply=reply, post_expression=expr,
+            input_tokens=tokens_in, output_tokens=tokens_out, open_url=open_url,
+        ))
 
     async def _generate_with_tools(self, model, system_prompt, history, temperature,
                                    tools, execute_tool) -> AIResult:

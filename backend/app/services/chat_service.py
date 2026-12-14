@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from typing import AsyncIterator
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,7 +21,7 @@ from app.models import (
 from app.schemas.chat import ChatRequest, ChatResponse, SourceOut
 from app.services import fallback_brain, key_service, prompts
 from app.services.providers import factory
-from app.services.providers.base import ProviderError
+from app.services.providers.base import ProviderError, ReplyExtractor
 from app.services.tools import ToolExecutor
 from app.services.tools.web import FETCH_PAGE_SPEC, WEB_SEARCH_SPEC, fetch_page, web_search
 
@@ -54,7 +55,12 @@ def _extract_sources(executor: ToolExecutor) -> list[SourceOut]:
     return []
 
 
-async def send_message(db: Session, request: ChatRequest, user: User) -> ChatResponse:
+async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
+    """Bước 1–3: validate → phiên chat → key → lưu tin user → history.
+
+    Ném ValueError (→422) / NotFoundError (→404) TRƯỚC khi stream bắt đầu —
+    dùng được cho cả endpoint stream (lỗi phải ra trước khi gửi header).
+    """
     text = request.clean_message()   # ValueError → api/chat.py chuyển thành 422
 
     # 1. Lấy hoặc tạo phiên chat và settings mặc định
@@ -64,7 +70,7 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
 
     # 1b. Key API cho provider — đọc TRƯỚC khi lưu tin nhắn (sau commit sẽ không
     #     query lại → không giữ connection trong lúc chờ AI). Lỗi giải mã → key_error,
-    #     bước 4 sẽ chuyển sang fallback.
+    #     bước stream sẽ chuyển sang fallback.
     provider_name = model.provider.name
     try:
         api_key = key_service.resolve_key(db, user, provider_name)
@@ -86,47 +92,130 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     history = _build_history(db, conversation.id, setting.history_limit, text)
     db.commit()   # đọc xong → thả connection trước khi chờ AI (đúng đặc tả)
 
-    # 4. Chọn provider qua factory, gọi generate() CÓ tool (web_search/fetch_page)
+    return {
+        "text": text,
+        "conversation": conversation,
+        "setting": setting,
+        "model": model,
+        "provider_name": provider_name,
+        "api_key": api_key,
+        "key_error": key_error,
+        "history": history,
+        "user": user,
+    }
+
+
+async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict]:
+    """Pipeline chat (S4): yield {"type":"delta","text":...}* rồi ĐÚNG MỘT
+    {"type":"done","data":ChatResponse}. Mọi lỗi đều resolve inside done
+    (fallback hoặc partial-finalize) — không có event error riêng.
+    """
+    text = prepared["text"]
+    conversation = prepared["conversation"]
+    setting = prepared["setting"]
+    model = prepared["model"]
+    user = prepared["user"]
+
+    # 4. Chọn provider qua factory, stream CÓ tool (web_search/fetch_page)
     executor = _build_tool_executor()
     system_prompt = prompts.build_system_prompt(setting.system_prompt, with_tools=True)
+    extractor = ReplyExtractor()
     started = time.monotonic()
-    error_message = None
+    error_message: str | None = None
     total_timeout = get_settings().ai_total_timeout_seconds
+
     try:
-        if key_error:
-            raise ProviderError(key_error)       # lỗi giải mã key → fallback
-        provider = factory.get_provider(provider_name, api_key=api_key)
-        try:
-            # Trần TỔNG 1 lượt (retry × tool rounds có thể chạm hàng phút) —
-            # quá hạn → ProviderError → fallback ở nhánh except dưới.
-            result = await asyncio.wait_for(
-                provider.generate(
-                    model.name, system_prompt, history, setting.temperature,
-                    tools=executor.specs_for_model(), execute_tool=executor.execute,
-                ),
-                timeout=total_timeout,
-            )
-        except TimeoutError as te:               # asyncio.TimeoutError is TimeoutError
-            raise ProviderError(
-                f"AI quá thời gian chờ ({total_timeout:g}s)", retryable=False
-            ) from te
+        if prepared["key_error"]:
+            raise ProviderError(prepared["key_error"])   # lỗi giải mã key → fallback
+        provider = factory.get_provider(
+            prepared["provider_name"], api_key=prepared["api_key"]
+        )
+        result = None
+        # Trần TỔNG 1 lượt (retry × tool rounds có thể chạm hàng phút).
+        async with asyncio.timeout(total_timeout):
+            async for chunk in provider.generate_stream(
+                model.name, system_prompt, prepared["history"], setting.temperature,
+                tools=executor.specs_for_model(), execute_tool=executor.execute,
+            ):
+                if chunk.delta:
+                    visible = extractor.feed(chunk.delta)
+                    if visible:
+                        yield {"type": "delta", "text": visible}
+                if chunk.result is not None:
+                    result = chunk.result
+        if result is None:
+            raise ProviderError("AI không trả về kết quả")
         source = "ai"
         reply, post_expression = result.reply, result.post_expression
         tokens_in, tokens_out = result.input_tokens, result.output_tokens
         message_model_id = model.id
         open_url = result.open_url
-    except ProviderError as e:
-        # 5. AI lỗi → dùng fallback_brain
-        source = "fallback"
-        reply, post_expression = fallback_brain.fallback_reply(text)
-        tokens_in = tokens_out = 0
-        message_model_id = None      # fallback thì model_id để trống
-        error_message = str(e)
-        open_url = None
+    except asyncio.CancelledError:
+        # client ngắt giữa chừng → persist partial (thao tác sync, không await)
+        if extractor.emitted:
+            try:
+                _finalize(
+                    db, executor, conversation=conversation, model=model, user=user,
+                    reply=extractor.emitted, post_expression="idle", source="ai",
+                    tokens_in=0, tokens_out=0, open_url=None, message_model_id=model.id,
+                    error_message="client ngắt kết nối",
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                )
+            except Exception:
+                pass
+        raise
+    except (TimeoutError, ProviderError) as e:
+        # 5. AI lỗi → partial nếu đã stream được text, không thì fallback_brain
+        error_message = (
+            str(e) if isinstance(e, ProviderError)
+            else f"AI quá thời gian chờ ({total_timeout:g}s)"
+        )
+        if extractor.emitted:
+            source = "ai"                   # partial-finalize: giữ text đã hiện
+            reply, post_expression = extractor.emitted, "idle"
+            tokens_in = tokens_out = 0
+            message_model_id = model.id
+            open_url = None
+        else:
+            source = "fallback"
+            reply, post_expression = fallback_brain.fallback_reply(text)
+            tokens_in = tokens_out = 0
+            message_model_id = None         # fallback thì model_id để trống
+            open_url = None
 
     latency_ms = int((time.monotonic() - started) * 1000)
 
-    # 6. Lưu tin assistant
+    # 6+7. Lưu tin assistant + usage_logs (dù thành công hay lỗi)
+    response = _finalize(
+        db, executor, conversation=conversation, model=model, user=user,
+        reply=reply, post_expression=post_expression, source=source,
+        tokens_in=tokens_in, tokens_out=tokens_out, open_url=open_url,
+        message_model_id=message_model_id, error_message=error_message,
+        latency_ms=latency_ms,
+    )
+
+    # 8. done — data đúng shape ChatResponse (kèm nguồn web + nút Mở nếu có — §2)
+    yield {"type": "done", "data": response}
+
+
+def _finalize(
+    db: Session,
+    executor: ToolExecutor,
+    *,
+    conversation: Conversation,
+    model: AiModel,
+    user: User,
+    reply: str,
+    post_expression: str,
+    source: str,
+    tokens_in: int,
+    tokens_out: int,
+    open_url: str | None,
+    message_model_id: int | None,
+    error_message: str | None,
+    latency_ms: int,
+) -> ChatResponse:
+    """Lưu assistant + usage_logs (sync) và trả ChatResponse."""
     assistant = Message(
         conversation_id=conversation.id,
         model_id=message_model_id,
@@ -138,7 +227,6 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
     db.add(assistant)
     db.flush()
 
-    # 7. Ghi usage_logs, kể cả khi lỗi
     db.add(UsageLog(
         user_id=user.id,
         model_id=model.id,        # usage_logs.model_id NOT NULL → luôn ghi model đã cấu hình
@@ -146,12 +234,11 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
         input_tokens=tokens_in,
         output_tokens=tokens_out,
         latency_ms=latency_ms,
-        status="error" if source == "fallback" else "success",
+        status="error" if error_message else "success",
         error_message=error_message,
     ))
     db.commit()
 
-    # 8. Trả response (kèm nguồn web + nút Mở nếu có — §2)
     return ChatResponse(
         conversation_id=conversation.id,
         message_id=assistant.id,
@@ -161,6 +248,19 @@ async def send_message(db: Session, request: ChatRequest, user: User) -> ChatRes
         sources=_extract_sources(executor) if source == "ai" else [],
         openUrl=open_url if source == "ai" else None,
     )
+
+
+async def send_message(db: Session, request: ChatRequest, user: User) -> ChatResponse:
+    """Endpoint không stream: consume pipeline tới done và trả data (y nguyên
+    shape cũ — toàn bộ test hiện có không đổi)."""
+    prepared = await prepare(db, request, user)
+    done: dict | None = None
+    async for event in send_message_stream(db, prepared):
+        if event["type"] == "done":
+            done = event
+    if done is None:
+        raise ProviderError("Stream kết thúc mà không có event done")
+    return done["data"]
 
 
 def _get_or_create_conversation(

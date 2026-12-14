@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.services.providers.base import AIResult, ProviderError, parse_ai_reply
+from app.services.providers.base import AIProvider, AIResult, ProviderError, parse_ai_reply
 from app.services.tools import ToolExecutor, ToolValidationError
 from app.services.tools.web import (
     FETCH_PAGE_SPEC,
@@ -208,7 +208,7 @@ def test_parse_open_url_sai_schema_bi_bo():
 
 # ---------- đăng ký tool vào chat (tích hợp với fake provider) ----------
 
-class _ToolFakeProvider:
+class _ToolFakeProvider(AIProvider):
     """Fake model: gọi web_search như model thật rồi trả reply + openUrl."""
     last_kwargs = None
 
@@ -272,6 +272,6 @@ def test_chat_khong_web_khi_fallback(client, monkeypatch):
     assert data["openUrl"] is None
 
 
-class _ErrProvider:
+class _ErrProvider(AIProvider):
     async def generate(self, *args, **kwargs):
         raise ProviderError("boom", retryable=False)
