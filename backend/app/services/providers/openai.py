@@ -60,12 +60,15 @@ class OpenAIProvider(AIProvider):
 
         for _ in range(MAX_TOOL_ROUNDS):
             try:
+                # KHÔNG gửi response_format khi có tools: Groq coi json-mode là
+                # tool_choice=none → model vẫn gọi tool → HTTP 400
+                # ("Tool choice is none, but model called a tool"). JSON cuối do
+                # system prompt ép + parse_ai_reply linh hoạt.
                 response = await self._client.chat.completions.create(
                     model=model,
                     messages=messages,
                     temperature=temperature,
                     tools=tools,
-                    response_format={"type": "json_object"},
                 )
             except Exception as e:
                 raise _classify(e, self._label) from e

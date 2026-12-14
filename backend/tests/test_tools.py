@@ -9,7 +9,7 @@ from openai import BadRequestError
 import httpx
 
 from app.services.providers.openai import OpenAIProvider
-from app.services.providers.base import ProviderError
+from app.services.providers.base import ProviderError, parse_ai_reply
 from app.services.tools import (
     ToolCallLog,
     ToolExecutor,
@@ -215,6 +215,10 @@ async def test_openai_tool_loop_goi_tool_roi_tra_loi(monkeypatch):
     assert executed == [("echo_tool", {"text": "hello"})]
     assert create.call_count == 2
 
+    # Cấm response_format khi có tools (Groq: json-mode = tool_choice=none → 400)
+    for call in create.call_args_list:
+        assert "response_format" not in call.kwargs
+
     # Lượt 2 phải chứa kết quả tool trả lại model
     second_messages = create.call_args_list[1].kwargs["messages"]
     tool_msgs = [m for m in second_messages if m.get("role") == "tool"]
@@ -257,3 +261,23 @@ async def test_openai_tool_bi_tu_choi_ha_cap_khong_tool(monkeypatch):
     )
     assert result.reply == "Đã xong!"
     assert create.call_count == 2
+
+
+# ---------- parse_ai_reply linh hoạt (tool-path không bật json-mode) ----------
+
+def test_parse_reply_fence_json():
+    raw = '```json\n{"reply": "Xin chào", "postExpression": "happy"}\n```'
+    reply, expr, open_url = parse_ai_reply(raw)
+    assert (reply, expr, open_url) == ("Xin chào", "happy", None)
+
+
+def test_parse_reply_json_nam_trong_cau_chu():
+    raw = 'Tóm tắt như sau: {"reply": "Giá khoảng 46.800 USD", "postExpression": "surprised"} hy vọng hữu ích!'
+    reply, expr, _ = parse_ai_reply(raw)
+    assert reply == "Giá khoảng 46.800 USD"
+    assert expr == "surprised"
+
+
+def test_parse_reply_van_tu_choi_text_thuan():
+    with pytest.raises(ProviderError, match="JSON"):
+        parse_ai_reply("không có structure gì cả")

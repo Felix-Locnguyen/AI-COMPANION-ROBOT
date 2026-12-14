@@ -48,10 +48,12 @@ class OllamaProvider(AIProvider):
 
         for _ in range(MAX_TOOL_ROUNDS):
             try:
+                # KHÔNG gửi format="json" khi có tools: JSON-grammar mode của Ollama
+                # chặn native tool_calls (đã probe: format+tools → rỗng, tools-only → có).
+                # Câu trả lời cuối do system prompt ép JSON + parse_ai_reply linh hoạt.
                 response = await self._client.chat(
                     model=model,
                     messages=messages,
-                    format="json",                      # vẫn ép JSON ở câu trả lời cuối
                     options={"temperature": temperature},
                     tools=tools,
                 )

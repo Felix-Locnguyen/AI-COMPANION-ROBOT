@@ -16,7 +16,7 @@ DEFAULT_PROVIDERS = [
     "anthropic", "deepseek", "groq", "xai", "mimo",
 ]
 DEFAULT_MODELS = {
-    "gemini": "gemini-3-flash-preview",
+    "gemini": "gemini-3.5-flash",         # verified qua models.list 12/2026 (cũ: gemini-3-flash-preview đã 404)
     "openai": "gpt-4o-mini",
     "ollama": "qwen3:8b",                 # Qwen local — mặc định (llama3.1 chưa từng pull)
     "anthropic": "claude-sonnet-5-5",
@@ -25,6 +25,9 @@ DEFAULT_MODELS = {
     "xai": "grok-4.7",
     "mimo": "mimo-v2.5-pro",
 }
+
+# Tên model cũ đã bị Google gỡ (HTTP 404) — seed đổi tên idempotent cho DB đã chạy
+_STALE_MODEL_NAMES = {"gemini": "gemini-3-flash-preview"}
 
 
 def seed_all(db: Session) -> None:
@@ -44,7 +47,30 @@ def seed_all(db: Session) -> None:
             ))
     db.flush()
 
-    # 3. Model chat
+    # 3. Model tên cũ đã bị hãng gỡ (vd gemini-3-flash-preview → 404) — làm TRƯỚC
+    #    để bước insert bên dưới thấy tên mới và không insert trùng.
+    for provider_name, stale in _STALE_MODEL_NAMES.items():
+        provider = db.scalar(select(AiProvider).where(AiProvider.name == provider_name))
+        if provider is None:
+            continue
+        stale_row = db.scalar(
+            select(AiModel).where(AiModel.provider_id == provider.id,
+                                  AiModel.name == stale)
+        )
+        if stale_row is None:
+            continue
+        target = DEFAULT_MODELS[provider_name]
+        target_exists = db.scalar(
+            select(AiModel).where(AiModel.provider_id == provider.id,
+                                  AiModel.name == target)
+        )
+        if target_exists is None:
+            stale_row.name = target          # đổi tên tại chỗ
+        else:
+            stale_row.is_active = False      # đã có bản mới → tắt bản cũ
+        db.flush()
+
+    # 4. Model chat
     for name in DEFAULT_PROVIDERS:
         provider = db.scalar(select(AiProvider).where(AiProvider.name == name))
         # Provider mặc định (theo .env) dùng đúng DEFAULT_MODEL; hãng khác dùng DEFAULT_MODELS

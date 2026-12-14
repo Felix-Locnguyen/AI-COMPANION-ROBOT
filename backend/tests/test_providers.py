@@ -109,6 +109,44 @@ async def test_ollama_generate_mock(monkeypatch):
 
 # ---------- factory ----------
 
+@pytest.mark.asyncio
+async def test_ollama_tool_path_khong_gui_format_json(monkeypatch):
+    """format="json" + tools → Ollama KHÔNG emit tool_calls (đã probe thật);
+    tool path phải bỏ format, plain path giữ nguyên."""
+    from app.services.tools import ToolCallLog
+
+    provider = OllamaProvider(base_url="http://localhost:11434", timeout_seconds=1.0)
+    tool_resp = {
+        "message": {"content": "",
+                    "tool_calls": [{"function": {"name": "web_search",
+                                                 "arguments": {"query": "btc"}}}]},
+        "prompt_eval_count": 1, "eval_count": 1,
+    }
+    final_resp = {"message": {"content": REPLY},
+                  "prompt_eval_count": 2, "eval_count": 2}
+    chat = AsyncMock(side_effect=[tool_resp, final_resp])
+    monkeypatch.setattr(type(provider._client), "chat", chat)
+
+    async def exec_tool(name, args):
+        return ToolCallLog(name=name, parameters=args, result='{"ok": true}',
+                           duration_ms=1, ok=True)
+
+    tools = [{"type": "function", "function": {
+        "name": "web_search", "description": "tìm",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
+    }}]
+    result = await provider.generate(
+        "qwen3:8b", "system", [{"role": "user", "content": "giá btc"}], 0.5,
+        tools=tools, execute_tool=exec_tool,
+    )
+    assert result.reply == "Chào bạn!"
+
+    first, second = chat.call_args_list[0].kwargs, chat.call_args_list[1].kwargs
+    assert "tools" in first and "format" not in first      # cấm format=json khi có tools
+    assert "format" not in second
+    assert second["messages"][-1]["role"] == "tool"        # kết quả tool được trả lại model
+
+
 def test_factory_ollama():
     provider = factory.get_provider("ollama")
     assert isinstance(provider, OllamaProvider)
