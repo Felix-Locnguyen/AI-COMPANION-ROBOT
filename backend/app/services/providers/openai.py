@@ -18,6 +18,29 @@ from app.services.providers.base import (
 )
 from app.services.tools import MAX_TOOL_ROUNDS
 
+# Groq (qwen) thường 400 khi model gọi tool thiếu tham số — nhận diện để nudge
+_TOOL_400_MARKERS = (
+    "tool call validation",
+    "did not match schema",
+    "but model called a tool",
+    "missing propert",
+)
+
+_TOOL_NUDGE = {
+    "role": "user",
+    "content": (
+        "Lần trước bạn gọi tool sai/thiếu tham số. Nếu gọi lại: web_search cần "
+        "query; fetch_page cần url — điền ĐỦ tham số, không dùng object rỗng. "
+        "Không cần tool thì trả lời JSON thường."
+    ),
+}
+
+
+def _is_tool_validation(e: Exception) -> bool:
+    """400 'tool call validation' của Groq — do model gọi tool thiếu/sai tham số."""
+    s = str(e)
+    return any(m in s for m in _TOOL_400_MARKERS)
+
 
 class OpenAIProvider(AIProvider):
     """OpenAI và các endpoint tương thích (DeepSeek/Groq/Grok/MiMo) — qua base_url."""
@@ -98,6 +121,33 @@ class OpenAIProvider(AIProvider):
                 return await self._client.chat.completions.create(stream=True, **kwargs)
             raise
 
+    async def _create_tool_round(self, *, stream: bool, messages, model,
+                                 temperature, tools):
+        """1 lượt gọi tool. Groq (qwen) hay 400 'tool call validation' khi model
+        gọi tool thiếu tham số (object rỗng) → nudge rồi thử lại tối đa 2 lần
+        (400 trả về nhanh, không tốn nhiều thời gian); vẫn lỗi → ném — caller
+        hạ cấp sang plain path như cũ."""
+        attempt_messages = messages
+        for attempt in range(3):
+            try:
+                if stream:
+                    return await self._create_stream(
+                        model=model, messages=attempt_messages,
+                        temperature=temperature, tools=tools,
+                    )
+                return await self._client.chat.completions.create(
+                    model=model, messages=attempt_messages,
+                    temperature=temperature, tools=tools,
+                )
+            except APIStatusError as e:
+                if (e.status_code == 400 and attempt < 2
+                        and _is_tool_validation(e)):
+                    # Nudge chỉ gắn vào lần thử lại — không làm bẩn history caller
+                    attempt_messages = [*messages, _TOOL_NUDGE]
+                    continue
+                raise
+        raise AssertionError("unreachable")
+
     async def _stream_with_tools(self, model, system_prompt, history, temperature,
                                  tools, execute_tool) -> AsyncIterator[AIStreamChunk]:
         system = self._system(system_prompt)
@@ -111,39 +161,57 @@ class OpenAIProvider(AIProvider):
             tool_acc: dict[int, dict[str, str]] = {}
             raw_parts: list[str] = []
             round_has_tool_call = False
-            try:
-                stream = await self._create_stream(
-                    model=model, messages=messages, temperature=temperature, tools=tools,
-                )
-                async for chunk in stream:
-                    if chunk.usage:                    # chỉ chunk cuối có usage
-                        tokens_in = chunk.usage.prompt_tokens or 0
-                        tokens_out = chunk.usage.completion_tokens or 0
-                    if not chunk.choices:
+            round_yielded = False      # round này đã yield gì chưa (retry an toàn?)
+            round_tries = 0
+            while True:
+                try:
+                    stream = await self._create_stream(
+                        model=model,
+                        messages=(messages if round_tries == 0
+                                  else [*messages, _TOOL_NUDGE]),
+                        temperature=temperature, tools=tools,
+                    )
+                    async for chunk in stream:
+                        if chunk.usage:                    # chỉ chunk cuối có usage
+                            tokens_in = chunk.usage.prompt_tokens or 0
+                            tokens_out = chunk.usage.completion_tokens or 0
+                        if not chunk.choices:
+                            continue
+                        delta = chunk.choices[0].delta
+                        if delta and delta.tool_calls:
+                            round_has_tool_call = True
+                            for tc in delta.tool_calls:
+                                acc = tool_acc.setdefault(
+                                    tc.index, {"id": "", "name": "", "arguments": ""}
+                                )
+                                if tc.id:
+                                    acc["id"] = tc.id
+                                if tc.function:
+                                    if tc.function.name:
+                                        acc["name"] = tc.function.name
+                                    if tc.function.arguments:
+                                        acc["arguments"] += tc.function.arguments
+                        if delta and delta.content and not round_has_tool_call:
+                            raw_parts.append(delta.content)
+                            yielded = True
+                            round_yielded = True
+                            yield AIStreamChunk(delta=delta.content)
+                    break                               # round hoàn tất
+                except Exception as e:
+                    # Groq validate tool-args lúc KẾT THÚC stream (không phải lúc
+                    # create) → nudge + thử lại round (tối đa 2), chỉ khi round
+                    # chưa yield gì (không replay text đã gửi).
+                    if (round_tries < 2 and not round_yielded
+                            and _is_tool_validation(e)):
+                        round_tries += 1
+                        tool_acc.clear()
+                        raw_parts.clear()
+                        round_has_tool_call = False
                         continue
-                    delta = chunk.choices[0].delta
-                    if delta and delta.tool_calls:
-                        round_has_tool_call = True
-                        for tc in delta.tool_calls:
-                            acc = tool_acc.setdefault(
-                                tc.index, {"id": "", "name": "", "arguments": ""}
-                            )
-                            if tc.id:
-                                acc["id"] = tc.id
-                            if tc.function:
-                                if tc.function.name:
-                                    acc["name"] = tc.function.name
-                                if tc.function.arguments:
-                                    acc["arguments"] += tc.function.arguments
-                    if delta and delta.content and not round_has_tool_call:
-                        raw_parts.append(delta.content)
-                        yielded = True
-                        yield AIStreamChunk(delta=delta.content)
-            except Exception as e:
-                err = _classify(e, self._label)
-                if yielded:
-                    err.retryable = False       # đã gửi text → không được retry
-                raise err
+                    err = _classify(e, self._label)
+                    if yielded:
+                        err.retryable = False       # đã gửi text → không được retry
+                    raise err
 
             if tool_acc:
                 # Round có tool_calls → thực thi; content round này (≈ rỗng) bỏ.
@@ -237,11 +305,9 @@ class OpenAIProvider(AIProvider):
                 # tool_choice=none → model vẫn gọi tool → HTTP 400
                 # ("Tool choice is none, but model called a tool"). JSON cuối do
                 # system prompt ép + parse_ai_reply linh hoạt.
-                response = await self._client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=temperature,
-                    tools=tools,
+                response = await self._create_tool_round(
+                    stream=False, messages=messages, model=model,
+                    temperature=temperature, tools=tools,
                 )
             except Exception as e:
                 raise _classify(e, self._label) from e

@@ -35,7 +35,12 @@ def test_list_providers(client, db):
 
     ollama = next(p for p in data if p["name"] == "ollama")
     assert ollama["configured"] is True        # có OLLAMA_BASE_URL, không cần key
-    assert ollama["is_default"] is True        # Pha 8: DEFAULT_PROVIDER=ollama (Qwen)
+
+    # is_default khớp DEFAULT_PROVIDER trong .env (không hardcode — máy khác
+    # có thể đặt default khác; hiện là groq cho nhanh, ollama là fallback local)
+    from app.core.config import get_settings
+    defaults = [p["name"] for p in data if p["is_default"]]
+    assert defaults == [get_settings().default_provider]
 
 
 def test_luu_key_va_mask(client, db):
@@ -115,7 +120,11 @@ def test_chat_lay_key_tu_db(client, fake_ai, db):
 
 def test_key_bi_hoai_chat_van_chay_fallback(client, fake_ai, db):
     """encrypted_key hỏng (sai ENCRYPTION_KEY) → chat vẫn 200 bằng fallback."""
-    client.put("/api/providers/ollama/key", json={"api_key": "sk-broken-0001"})
+    from app.core.config import get_settings
+    # Làm hỏng key của ĐÚNG provider mặc định (không hardcode — default đổi theo .env)
+    default_provider = get_settings().default_provider
+    client.put(f"/api/providers/{default_provider}/key",
+               json={"api_key": "sk-broken-0001"})
     row = db.scalar(select(UserApiKey))
     row.encrypted_key = b"not-a-fernet-token"
     db.commit()
