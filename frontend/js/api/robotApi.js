@@ -17,6 +17,64 @@ export async function sendChatMessage(message, conversationId, inputSource = 'te
   // → {conversation_id, message_id, reply, postExpression, source: 'ai'|'fallback'}
 }
 
+/** Gửi tin + nhận stream NDJSON (S4): onDelta(text) theo từng phần rồi
+ *  resolve với data ChatResponse khi nhận event done.
+ *  Lỗi HTTP trước stream (422/404) → ném Error(detail); mất kết nối giữa
+ *  chừng (không có done) → ném Error. */
+export async function sendChatMessageStream(
+  message, conversationId, inputSource = 'text', onDelta = null,
+) {
+  const res = await fetch(`${API_BASE}/api/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      conversation_id: conversationId,
+      message,
+      input_source: inputSource,
+    }),
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (typeof data.detail === 'string') detail = data.detail;
+      else if (Array.isArray(data.detail) && data.detail[0]?.msg) detail = data.detail[0].msg;
+    } catch { /* giữ default */ }
+    throw new Error(detail);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let doneData = null;
+
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    const event = JSON.parse(trimmed);
+    if (event.type === 'delta' && typeof event.text === 'string') {
+      if (onDelta) onDelta(event.text);
+    } else if (event.type === 'done') {
+      doneData = event.data;
+    }
+  };
+
+  for (;;) {
+    const { value, done: eof } = await reader.read();
+    if (eof) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      handleLine(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+    }
+  }
+  if (buffer.trim()) handleLine(buffer);      // dòng cuối không có \n
+
+  if (!doneData) throw new Error('Mất kết nối server giữa chừng');
+  return doneData;
+}
+
 // ---------------------------------------------------------------------------
 // Giọng nói (AI Cube Pha 1)
 // ---------------------------------------------------------------------------

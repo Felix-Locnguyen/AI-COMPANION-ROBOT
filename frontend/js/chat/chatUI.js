@@ -33,26 +33,8 @@
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
 
-    export function appendMessage(role, text, badgeText = null, source = null, extras = null) {
-      const wrapper = document.createElement('div');
-      const isUser = role === 'user';
-      wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
-
-      const meta = document.createElement('div');
-      meta.className = 'flex items-center gap-2 mb-1';
-      meta.innerHTML = isUser
-        ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
-        : `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
-
-      const bubble = document.createElement('div');
-      bubble.className = isUser
-        ? 'bg-sky-500 text-slate-950 font-medium rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm'
-        : 'bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm';
-      bubble.textContent = text;
-
-      wrapper.appendChild(meta);
-      wrapper.appendChild(bubble);
-
+    // Nguồn web + nút Mở + badge — dùng chung cho appendMessage và finalize (S4)
+    function appendExtras(wrapper, extras, badgeText) {
       // Nguồn web từ web_search — link hiển thị, voice chỉ đọc tên nguồn (§2)
       const sources = extras && extras.sources;
       if (Array.isArray(sources) && sources.length > 0) {
@@ -89,9 +71,72 @@
         badge.textContent = badgeText;
         wrapper.appendChild(badge);
       }
+    }
+
+    function _robotMetaHtml(source) {
+      return `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
+    }
+
+    function _scrollBottom() {
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    /** Tạo bubble robot rỗng (S4 streaming) — setText dần, finalize khi có done. */
+    export function createRobotBubble() {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'flex flex-col items-start max-w-[90%]';
+
+      const meta = document.createElement('div');
+      meta.className = 'flex items-center gap-2 mb-1';
+      meta.innerHTML = _robotMetaHtml(null);          // chip nguồn thêm khi finalize
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm';
+
+      wrapper.appendChild(meta);
+      wrapper.appendChild(bubble);
+      chatMessagesEl.appendChild(wrapper);
+      _scrollBottom();
+
+      return {
+        /** Cập nhật text dần theo delta. */
+        setText(text) {
+          bubble.textContent = text;
+          _scrollBottom();
+        },
+        /** Hoàn tất: text cuối (authoritative), chip nguồn, badge, sources/openUrl. */
+        finalize({ text = null, source = null, badgeText = null, extras = null } = {}) {
+          if (text !== null) bubble.textContent = text;
+          meta.innerHTML = _robotMetaHtml(source);
+          appendExtras(wrapper, extras, badgeText);
+          _scrollBottom();
+        },
+      };
+    }
+
+    export function appendMessage(role, text, badgeText = null, source = null, extras = null) {
+      const isUser = role === 'user';
+      const wrapper = document.createElement('div');
+      wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
+
+      const meta = document.createElement('div');
+      meta.className = 'flex items-center gap-2 mb-1';
+      meta.innerHTML = isUser
+        ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
+        : _robotMetaHtml(source);
+
+      const bubble = document.createElement('div');
+      bubble.className = isUser
+        ? 'bg-sky-500 text-slate-950 font-medium rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm'
+        : 'bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm';
+      bubble.textContent = text;
+
+      wrapper.appendChild(meta);
+      wrapper.appendChild(bubble);
+      appendExtras(wrapper, extras, badgeText);
 
       chatMessagesEl.appendChild(wrapper);
-      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      _scrollBottom();
     }
 
     export function appendTypingIndicator() {

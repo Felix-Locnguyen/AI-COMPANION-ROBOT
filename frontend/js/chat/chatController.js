@@ -6,10 +6,11 @@ import {
   voiceIconEl,
   sendIconEl,
   appendMessage,
+  createRobotBubble,
   appendTypingIndicator,
   removeTypingIndicator,
 } from './chatUI.js';
-import { sendChatMessage, setModel, fetchVoiceConfig, transcribeAudio } from '../api/robotApi.js';
+import { sendChatMessageStream, setModel, fetchVoiceConfig, transcribeAudio } from '../api/robotApi.js';
 import { initBrainDropdown } from './brainDropdown.js';
 import { initAttachment, hasAttachment, clearAttachment } from './attachment.js';
 import { initVoiceMode, openVoiceLive } from './voiceMode.js';
@@ -138,11 +139,25 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   // Switch screen to thinking while waiting for AI response
   setRobotExpression('thinking');
 
+  // Stream (S4): delta đầu tiên → bỏ typing, hiện bubble và viết dần;
+  // done → chốt text (authoritative) + chip nguồn + sources/openUrl.
+  let bubbleHandle = null;
+  let streamed = '';
+  const onDelta = (delta) => {
+    if (!bubbleHandle) {
+      removeTypingIndicator();
+      bubbleHandle = createRobotBubble();
+    }
+    streamed += delta;
+    bubbleHandle.setText(streamed);
+  };
+
   let data;
   try {
-    data = await sendChatMessage(text, conversationId, inputSource);
+    data = await sendChatMessageStream(text, conversationId, inputSource, onDelta);
   } catch (err) {
     removeTypingIndicator();
+    if (bubbleHandle) bubbleHandle.finalize({ text: streamed });   // giữ partial đã hiện
     setRobotExpression('idle');
     showToast(err instanceof TypeError
       ? 'Không kết nối được backend — kiểm tra server đã chạy (http://localhost:8000).'
@@ -163,10 +178,13 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
 
   // source: 'ai' (trả lời thật) | 'fallback' (mô phỏng) → hiện chip tương ứng
   // extras: link nguồn web_search + nút Mở (openUrl) — không tự động mở (§2)
-  appendMessage('robot', replyText, '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]', data.source, {
-    sources: data.sources,
-    openUrl: data.openUrl,
-  });
+  const badgeText = '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]';
+  const extras = { sources: data.sources, openUrl: data.openUrl };
+  if (bubbleHandle) {
+    bubbleHandle.finalize({ text: replyText, source: data.source, badgeText, extras });
+  } else {
+    appendMessage('robot', replyText, badgeText, data.source, extras);
+  }
   return data;
 }
 
