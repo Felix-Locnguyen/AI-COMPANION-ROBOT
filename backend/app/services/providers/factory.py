@@ -24,9 +24,24 @@ def is_configured(name: str, api_key: str | None = None) -> bool:
     return False
 
 
+# Cache client theo (tên, key) — provider stateless ngoài HTTP client; tránh
+# dựng lại TCP/TLS mỗi lượt chat (#7). Key thiếu → lỗi TRƯỚC khi cache.
+_provider_cache: dict[tuple[str, str | None], "AIProvider"] = {}
+
+
 def get_provider(name: str, api_key: str | None = None) -> AIProvider:
     """Trỏ provider theo tên. api_key do chat_service resolve từ DB (.env fallback);
     thiếu key → ProviderError (chat_service chuyển sang fallback)."""
+    cache_key = (name, api_key)
+    hit = _provider_cache.get(cache_key)
+    if hit is not None:
+        return hit
+    provider = _build_provider(name, api_key)
+    _provider_cache[cache_key] = provider
+    return provider
+
+
+def _build_provider(name: str, api_key: str | None = None) -> AIProvider:
     settings = get_settings()
 
     if name == "ollama":                          # không cần key — dùng OLLAMA_BASE_URL

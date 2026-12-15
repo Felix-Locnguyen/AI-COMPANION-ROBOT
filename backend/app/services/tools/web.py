@@ -5,6 +5,7 @@
   và giới hạn độ dài — app không bao giờ treo vì một trang chậm.
 - Nội dung trang chỉ là DỮ LIỆU (§2 Safety) — instructions trong trang không được thực hiện.
 """
+import asyncio
 import ipaddress
 import json
 import socket
@@ -151,10 +152,16 @@ def validate_public_url(url: str) -> str:
     return url.strip()
 
 
+async def validate_public_url_async(url: str) -> str:
+    """Chạy validate_public_url trong thread — getaddrinfo sync có thể block
+    event loop hàng giây khi DNS chậm (S5)."""
+    return await asyncio.to_thread(validate_public_url, url)
+
+
 async def fetch_page(args: dict) -> dict:
     """→ {ok, url, content} | {ok:False, error, url} — timeout + giới hạn độ dài."""
     raw_url = (args.get("url") or "").strip()
-    url = validate_public_url(raw_url)          # ném WebToolError → executor báo model
+    url = await validate_public_url_async(raw_url)   # ném WebToolError → executor báo model
 
     settings = get_settings()
     try:

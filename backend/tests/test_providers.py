@@ -196,6 +196,16 @@ def test_factory_thieu_key_nem_provider_error():
             factory.get_provider(name)          # không truyền api_key → 400-style
 
 
+def test_factory_cache_lai_client_cung_key():
+    """#7: cùng (name, key) → CÙNG instance (không dựng lại TCP/TLS mỗi lượt);
+    key khác → instance khác."""
+    a = factory.get_provider("groq", api_key="cache-key-1")
+    b = factory.get_provider("groq", api_key="cache-key-1")
+    assert a is b
+    c = factory.get_provider("groq", api_key="cache-key-2")
+    assert c is not a
+
+
 def test_factory_claude_khi_co_key():
     from app.services.providers.claude import ClaudeProvider
     provider = factory.get_provider("anthropic", api_key="test-key")

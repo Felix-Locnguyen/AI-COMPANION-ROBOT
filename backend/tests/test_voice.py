@@ -91,14 +91,17 @@ def test_tts_thanh_cong(client, monkeypatch):
     assert res.content == b"MP3DATA"
 
 
-def test_tts_loi_engine_500_text_van_duoc_hien_ngoai(client, monkeypatch):
+def test_tts_loi_engine_500_text_van_duoc_hien_ngoai(client, monkeypatch, caplog):
     monkeypatch.setattr(
         tts_service, "get_engine",
         lambda: FakeTTSEngine(error=tts_service.TTSError("mạng lỗi")),
     )
-    res = client.post("/api/tts", json={"text": "hello"})
+    with caplog.at_level(logging.ERROR, logger="app.tts"):
+        res = client.post("/api/tts", json={"text": "hello"})
     assert res.status_code == 500
     assert "mạng lỗi" in res.json()["detail"]
+    # T3: lỗi TTS phải được LOG để chẩn đoán sau (không chỉ trả 500)
+    assert any("POST /api/tts thất bại" in r.getMessage() for r in caplog.records)
 
 
 def test_tts_text_rong_422(client, monkeypatch):

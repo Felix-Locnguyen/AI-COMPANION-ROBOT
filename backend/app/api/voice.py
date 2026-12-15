@@ -1,4 +1,6 @@
 """Giọng nói: STT (faster-whisper) · TTS (edge-tts) · cấu hình (AI Cube Pha 1)."""
+import logging
+
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
@@ -7,6 +9,7 @@ from app.schemas.voice import STTResponse, TTSRequest, VoiceConfigOut
 from app.services import stt, tts
 
 router = APIRouter()
+logger = logging.getLogger("app.tts")   # cùng logger với services/tts.py (T3)
 
 
 @router.get("/voice/config", response_model=VoiceConfigOut)
@@ -43,5 +46,7 @@ async def text_to_speech(request: TTSRequest):
     try:
         audio = await tts.synthesize(speak_text)
     except tts.TTSError as e:
+        # Log độ dài + lý do (không log full text — câu trả lời có thể riêng tư)
+        logger.error("POST /api/tts thất bại (%d ký tự): %s", len(request.text), e)
         raise HTTPException(status_code=500, detail=str(e))
     return Response(content=audio, media_type="audio/mpeg")
