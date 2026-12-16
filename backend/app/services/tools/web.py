@@ -15,6 +15,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from app.core.config import get_settings
+from app.services.search import SearchError, get_search_provider
 from app.services.tools import ToolError, ToolSpec
 
 WEB_SEARCH_SPEC = ToolSpec(
@@ -63,7 +64,10 @@ def _html_search_url(query: str) -> str:
 
 
 async def web_search(args: dict) -> dict:
-    """→ {ok, results:[{title,url,snippet}]} | {ok:False, error, search_url} (§2)."""
+    """WP-04: router qua SEARCH_PROVIDER + SEARCH_FALLBACKS.
+    → {ok, results:[{title,url,snippet,trust}], provider} |
+      {ok:False, error (liệt kê TỪNG provider lỗi), search_url?, hint} (§2).
+    Không âm thầm đổi provider — lỗi báo rõ cho model."""
     query = (args.get("query") or "").strip()
     if not query:
         raise WebToolError("query không được rỗng")
@@ -75,45 +79,49 @@ async def web_search(args: dict) -> dict:
     max_results = max(1, min(max_results, 10))
 
     settings = get_settings()
-    api_url = f"{settings.searxng_base_url.rstrip('/')}/search?q={quote(query)}&format=json"
-    try:
-        async with httpx.AsyncClient(
-            timeout=settings.web_search_timeout, follow_redirects=True
-        ) as client:
-            res = await client.get(api_url, headers={"Accept": "application/json"})
-            res.raise_for_status()
-            data = res.json()
-    except Exception as e:
-        # SearXNG down/chậm → báo rõ + link tìm kiếm đã điền keyword (§2 Fallbacks)
-        return {
-            "ok": False,
-            "error": f"Không kết nối được SearXNG: {e}",
-            "search_url": _html_search_url(query),
-            "hint": (
-                "SearXNG đang lỗi — báo cho người dùng và đưa search_url "
-                "để họ tự mở; KHÔNG bịa thông tin."
-            ),
-        }
+    chain: list[str] = []
+    primary = (settings.search_provider or "searxng").strip()
+    if primary:
+        chain.append(primary)
+    for p in settings.search_fallbacks.split(","):
+        p = p.strip()
+        if p and p not in chain:
+            chain.append(p)
 
-    results = []
-    for item in (data.get("results") or [])[:max_results]:
-        url = item.get("url") or ""
-        title = (item.get("title") or "").strip()
-        if not url or not title:
+    errors: list[str] = []
+    for name in chain:
+        try:
+            provider = get_search_provider(name)
+            hits = await provider.search(query, max_results)
+        except SearchError as e:
+            errors.append(str(e))
             continue
-        results.append({
-            "title": title,
-            "url": url,
-            "snippet": ((item.get("content") or "").strip())[:300],
-        })
-
-    if not results:
+        except Exception as e:                     # lỗi không ngờ — không nuốt
+            errors.append(f"{name}: {e}")
+            continue
+        if not hits:
+            return {
+                "ok": True, "results": [], "provider": name,
+                "note": "Không có kết quả — KHÔNG được bịa thông tin, "
+                        "nói rõ không tìm thấy.",
+                **({"degraded": errors} if errors else {}),
+            }
         return {
-            "ok": True,
-            "results": [],
-            "note": "Không có kết quả — KHÔNG được bịa thông tin, nói rõ không tìm thấy.",
+            "ok": True, "provider": name,
+            "results": [{"title": h.title, "url": h.url, "snippet": h.snippet,
+                         "trust": h.trust} for h in hits],
+            **({"degraded": errors} if errors else {}),
         }
-    return {"ok": True, "results": results}
+
+    out: dict = {
+        "ok": False,
+        "error": " | ".join(errors) or "Không có search provider nào hoạt động",
+        "hint": ("Tất cả search provider đều lỗi — báo cho người dùng, "
+                 "KHÔNG bịa thông tin; có thể đưa link tìm kiếm cho họ tự mở."),
+    }
+    if "searxng" in chain:
+        out["search_url"] = _html_search_url(query)
+    return out
 
 
 # ---------------------------------------------------------------------------
