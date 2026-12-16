@@ -69,8 +69,8 @@ Tạo database PostgreSQL trước, sau đó chạy migration và seed từ thư
 
 ```bash
 cd backend
-../.venv/bin/alembic upgrade head
-../.venv/bin/python -m app.db.seed
+python -m alembic upgrade head
+python -m app.db.seed
 ```
 
 Trên Windows, khi môi trường ảo đã kích hoạt:
@@ -85,20 +85,19 @@ Lệnh seed tạo người dùng mặc định, provider và model mặc định
 
 ## 4. Khởi chạy backend
 
-Từ thư mục gốc:
+Mở Terminal thứ nhất, từ thư mục gốc:
 
 ```bash
+cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT
 source .venv/bin/activate
 cd backend
-CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Nếu frontend chạy port `5175`, backend cần CORS tương ứng:
+`--reload` tự khởi động lại backend khi mã nguồn thay đổi. Nếu frontend chạy cổng khác `5173`, hãy thay địa chỉ trong `CORS_ORIGINS` cho khớp, ví dụ cổng `5175`:
 
 ```bash
-source .venv/bin/activate
-cd backend
-CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+CORS_ORIGINS='http://localhost:5175,http://127.0.0.1:5175' python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Địa chỉ kiểm tra:
@@ -124,12 +123,12 @@ curl http://localhost:11434/api/tags
 
 ## 6. Khởi chạy frontend
 
-Mở terminal mới:
+Mở Terminal thứ hai, từ thư mục gốc:
 
 ```bash
-cd frontend
+cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/frontend
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
 Frontend mặc định tại:
@@ -140,8 +139,8 @@ Frontend mặc định tại:
 Chạy ở port tùy chỉnh:
 
 ```bash
-cd frontend
-PORT=5175 npm run dev
+cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/frontend
+npm run dev -- --host 127.0.0.1 --port 5175
 ```
 
 Khi dùng port `5175`, backend phải được khởi động với `CORS_ORIGINS` tương ứng như mục 4.
