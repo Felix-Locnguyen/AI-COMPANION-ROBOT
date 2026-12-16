@@ -11,6 +11,8 @@ from app.models.user_api_key import UserApiKey
 from app.models.tool_audit import ToolAudit
 from app.models.job import Job
 from app.models.run_record import RunEvent
+from app.models.memory import Memory
+from app.models.trigger import Trigger
 
 __all__ = [
     "Base",
@@ -26,4 +28,6 @@ __all__ = [
     "ToolAudit",
     "Job",
     "RunEvent",
+    "Memory",
+    "Trigger",
 ]
