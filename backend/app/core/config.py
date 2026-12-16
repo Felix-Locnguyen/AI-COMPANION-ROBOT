@@ -60,6 +60,27 @@ class Settings(BaseSettings):
     daily_budget_usd: float = 1.0
     monthly_budget_usd: float = 30.0
 
+    # Điện thoại Mika (WP-07, G1: REST /api/v1)
+    mika_enabled: bool = True              # false → ẩn /api/tasks + tool phone_control
+    mika_base_url: str = ""                # vd http://192.168.1.114:8765
+    mika_token: str = ""                   # access token (McpSettings)
+    mika_poll_seconds: float = 2.0         # poll trạng thái task
+    mika_task_timeout_s: float = 240.0     # timeout job (worker path)
+    mika_tool_wait_s: float = 35.0         # tool phone_control chờ tối đa (vượt 60s lượt chat)
+
+    # Memory dài hạn (WP-08, G3: rules mặc định — miễn phí, test được; "off" để tắt)
+    memory_extractor: str = "rules"        # rules | off  (llm: giữ chỗ phase sau)
+    memory_max_items: int = 10             # số memory nhét vào prompt
+
+    # Trigger/scheduler (WP-09)
+    trigger_scheduler_enabled: bool = True # tick trong lifespan (test tắt)
+    trigger_tick_seconds: float = 30.0
+
+    # Telegram ingress (WP-10, G4): token rỗng → tắt hoàn toàn
+    telegram_bot_token: str = ""
+    telegram_allowed_user_ids: str = ""    # phân cách phẩy; RỖNG → từ chối tất cả
+    telegram_poll_seconds: float = 2.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
