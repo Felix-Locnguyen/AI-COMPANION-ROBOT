@@ -72,7 +72,7 @@ def test_run_once_khong_co_job(jobs_session):
 
 
 def test_handler_loi_retry_roi_dead(jobs_session):
-    async def boom(payload):
+    async def boom(payload, **kwargs):
         raise RuntimeError("nổ")
 
     worker.register("boom", boom)
