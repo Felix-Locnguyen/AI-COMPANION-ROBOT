@@ -48,6 +48,14 @@
           a.className = 'font-mono text-[10px] text-sky-400 hover:underline truncate max-w-[300px]';
           a.textContent = `↗ ${s.title || s.url}`;
           srcBox.appendChild(a);
+          // WP-04: nhãn trust — nguồn web luôn "không tin cậy" (chưa xác minh)
+          if (s.trust) {
+            const trust = document.createElement('span');
+            trust.className = 'font-mono text-[9px] px-1.5 py-px rounded bg-amber-500/10 text-amber-500/90 border border-amber-500/25 self-start';
+            trust.textContent = 'không tin cậy';
+            trust.title = 'Nội dung từ web — model chưa xác minh, hãy kiểm tra lại';
+            srcBox.appendChild(trust);
+          }
         });
         wrapper.appendChild(srcBox);
       }

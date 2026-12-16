@@ -18,9 +18,13 @@ class ChatRequest(BaseModel):
 
 
 class SourceOut(BaseModel):
-    """Nguồn web cho UI hiển thị link (AI Cube Pha 2)."""
+    """Nguồn web cho UI hiển thị link (AI Cube Pha 2). WP-11: tool + run_id
+    truy vết bằng chứng; WP-04: trust — mọi web đều 'untrusted'."""
     title: str
     url: str
+    tool: str = "web_search"        # web_search | fetch_page
+    run_id: str | None = None
+    trust: str = "untrusted"        # AC WP-04: luôn hiển thị nhãn không tin cậy
 
 
 class ChatResponse(BaseModel):
