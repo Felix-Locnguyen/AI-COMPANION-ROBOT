@@ -1,6 +1,6 @@
 import asyncio
-import json
 import time
+import uuid
 from typing import AsyncIterator
 
 from sqlalchemy import select
@@ -18,12 +18,19 @@ from app.models import (
     UsageLog,
     User,
 )
-from app.schemas.chat import ChatRequest, ChatResponse, SourceOut
+from app.schemas.chat import ChatRequest, ChatResponse
 from app.services import fallback_brain, key_service, prompts
-from app.services.providers import factory
-from app.services.providers.base import ProviderError, ReplyExtractor
+from app.services.agent.answers import build_sources
+from app.services.agent.evidence import collect_evidence
+from app.services.agent.executor import ActionExecutor
+from app.services.agent.loop import AgentLoop, LoopOutcome
+from app.services.agent.recorder import RunRecorder
+from app.services.providers.base import ProviderError
+from app.services.providers.waterfall import Waterfall
 from app.services.tools import ToolExecutor
 from app.services.tools.web import FETCH_PAGE_SPEC, WEB_SEARCH_SPEC, fetch_page, web_search
+from app.services.usage import budget as usage_budget
+from app.services.usage import pricing as usage_pricing
 
 
 def _build_tool_executor() -> ToolExecutor:
@@ -34,27 +41,6 @@ def _build_tool_executor() -> ToolExecutor:
     )
 
 
-def _extract_sources(executor: ToolExecutor) -> list[SourceOut]:
-    """Nguồn từ lượt web_search MỚI NHẤT (log đã ghi §4) → UI hiển thị link (§2)."""
-    for call in reversed(executor.calls):
-        if call.name != "web_search" or not call.ok:
-            continue
-        try:
-            data = json.loads(call.result)
-        except json.JSONDecodeError:
-            continue
-        sources: list[SourceOut] = []
-        seen: set[str] = set()
-        for item in data.get("results") or []:
-            url = item.get("url") or ""
-            if url and url not in seen:
-                seen.add(url)
-                sources.append(SourceOut(title=item.get("title") or url, url=url))
-        if sources:
-            return sources[:5]
-    return []
-
-
 async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
     """Bước 1–3: validate → phiên chat → key → lưu tin user → history.
 
@@ -62,6 +48,9 @@ async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
     dùng được cho cả endpoint stream (lỗi phải ra trước khi gửi header).
     """
     text = request.clean_message()   # ValueError → api/chat.py chuyển thành 422
+
+    # 0. Ngân sách (WP-06) — chặn TRƯỚC khi lưu tin & gọi provider → 400
+    usage_budget.check_budget(db, user.id)
 
     # 1. Lấy hoặc tạo phiên chat và settings mặc định
     conversation = _get_or_create_conversation(db, request.conversation_id, user)
@@ -116,63 +105,77 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
     model = prepared["model"]
     user = prepared["user"]
 
-    # 4. Chọn provider qua factory, stream CÓ tool (web_search/fetch_page)
-    executor = _build_tool_executor()
+    # 4. Stream CÓ tool qua ActionExecutor (WP-01) + AgentLoop (WP-02) +
+    #    Waterfall (WP-03: key pool + circuit breaker + MODEL_FALLBACKS)
+    run_id = uuid.uuid4().hex
+    recorder = RunRecorder(db, run_id)
+    executor = ActionExecutor(
+        _build_tool_executor(), db,
+        run_id=run_id,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        recorder=recorder,
+    )
     system_prompt = prompts.build_system_prompt(setting.system_prompt, with_tools=True)
-    extractor = ReplyExtractor()
     started = time.monotonic()
     error_message: str | None = None
     total_timeout = get_settings().ai_total_timeout_seconds
+    outcome: LoopOutcome | None = None
+    emitted_so_far = ""            # cho partial-finalize khi client ngắt giữa chừng
 
     try:
         if prepared["key_error"]:
             raise ProviderError(prepared["key_error"])   # lỗi giải mã key → fallback
-        provider = factory.get_provider(
-            prepared["provider_name"], api_key=prepared["api_key"]
+        # Waterfall (WP-03): primary + key pool + circuit breaker + MODEL_FALLBACKS
+        provider = Waterfall(
+            db=db, user=user,
+            primary_name=prepared["provider_name"],
+            primary_key=prepared["api_key"],
         )
-        result = None
-        # Trần TỔNG 1 lượt (retry × tool rounds có thể chạm hàng phút).
-        async with asyncio.timeout(total_timeout):
-            async for chunk in provider.generate_stream(
-                model.name, system_prompt, prepared["history"], setting.temperature,
-                tools=executor.specs_for_model(), execute_tool=executor.execute,
-            ):
-                if chunk.delta:
-                    visible = extractor.feed(chunk.delta)
-                    if visible:
-                        yield {"type": "delta", "text": visible}
-                if chunk.result is not None:
-                    result = chunk.result
-        if result is None:
-            raise ProviderError("AI không trả về kết quả")
-        source = "ai"
-        reply, post_expression = result.reply, result.post_expression
-        tokens_in, tokens_out = result.input_tokens, result.output_tokens
-        message_model_id = model.id
-        open_url = result.open_url
+        loop = AgentLoop(recorder)
+        async for ev in loop.run(
+            provider=provider,
+            model_name=model.name,
+            system_prompt=system_prompt,
+            history=prepared["history"],
+            temperature=setting.temperature,
+            tools=executor.specs_for_model(),
+            execute_tool=executor.as_callback(),
+            total_timeout=total_timeout,
+        ):
+            if ev["type"] == "loop_end":
+                outcome = ev["outcome"]
+                continue
+            emitted_so_far += ev["text"]      # delta — client nhận y nguyên
+            yield ev
     except asyncio.CancelledError:
         # client ngắt giữa chừng → persist partial (thao tác sync, không await)
-        if extractor.emitted:
+        if emitted_so_far:
             try:
                 _finalize(
                     db, executor, conversation=conversation, model=model, user=user,
-                    reply=extractor.emitted, post_expression="idle", source="ai",
+                    reply=emitted_so_far, post_expression="idle", source="ai",
                     tokens_in=0, tokens_out=0, open_url=None, message_model_id=model.id,
                     error_message="client ngắt kết nối",
                     latency_ms=int((time.monotonic() - started) * 1000),
+                    run_id=run_id,
                 )
             except Exception:
                 pass
         raise
-    except (TimeoutError, ProviderError) as e:
+    except ProviderError as e:
+        # key_error / get_provider — xảy ra TRƯỚC khi loop.run bắt lỗi bên trong
+        outcome = LoopOutcome(error=e)
+
+    if outcome is None:                          # phòng hờ — không nên xảy ra
+        outcome = LoopOutcome(error=ProviderError("Lượt chat kết thúc bất thường"))
+
+    if outcome.error is not None:
         # 5. AI lỗi → partial nếu đã stream được text, không thì fallback_brain
-        error_message = (
-            str(e) if isinstance(e, ProviderError)
-            else f"AI quá thời gian chờ ({total_timeout:g}s)"
-        )
-        if extractor.emitted:
+        error_message = str(outcome.error)
+        if outcome.emitted:
             source = "ai"                   # partial-finalize: giữ text đã hiện
-            reply, post_expression = extractor.emitted, "idle"
+            reply, post_expression = outcome.emitted, "idle"
             tokens_in = tokens_out = 0
             message_model_id = model.id
             open_url = None
@@ -182,6 +185,13 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
             tokens_in = tokens_out = 0
             message_model_id = None         # fallback thì model_id để trống
             open_url = None
+    else:
+        result = outcome.result             # loop đảm bảo không None khi không lỗi
+        source = "ai"
+        reply, post_expression = result.reply, result.post_expression
+        tokens_in, tokens_out = result.input_tokens, result.output_tokens
+        message_model_id = model.id
+        open_url = result.open_url
 
     latency_ms = int((time.monotonic() - started) * 1000)
 
@@ -192,6 +202,7 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
         tokens_in=tokens_in, tokens_out=tokens_out, open_url=open_url,
         message_model_id=message_model_id, error_message=error_message,
         latency_ms=latency_ms,
+        run_id=run_id,
     )
 
     # 8. done — data đúng shape ChatResponse (kèm nguồn web + nút Mở nếu có — §2)
@@ -200,11 +211,12 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
 
 def _finalize(
     db: Session,
-    executor: ToolExecutor,
+    executor: "ToolExecutor | ActionExecutor",
     *,
     conversation: Conversation,
     model: AiModel,
     user: User,
+    run_id: str,
     reply: str,
     post_expression: str,
     source: str,
@@ -229,10 +241,12 @@ def _finalize(
 
     db.add(UsageLog(
         user_id=user.id,
+        run_id=run_id,               # WP-01: chung run_id với tool_audit
         model_id=model.id,        # usage_logs.model_id NOT NULL → luôn ghi model đã cấu hình
         message_id=assistant.id,
         input_tokens=tokens_in,
         output_tokens=tokens_out,
+        cost_usd=usage_pricing.estimate_cost_usd(model.name, tokens_in, tokens_out),
         latency_ms=latency_ms,
         status="error" if error_message else "success",
         error_message=error_message,
@@ -245,7 +259,8 @@ def _finalize(
         reply=reply,
         postExpression=post_expression,
         source=source,
-        sources=_extract_sources(executor) if source == "ai" else [],
+        sources=(build_sources(collect_evidence(executor.calls, run_id))
+                 if source == "ai" else []),
         openUrl=open_url if source == "ai" else None,
     )
 

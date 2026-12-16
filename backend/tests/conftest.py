@@ -54,6 +54,10 @@ def client(db, test_engine, monkeypatch):
         chat_api, "SessionLocal",
         sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False),
     )
+    # Tắt job worker trong test (WP-05) — test gọi run_once() trực tiếp,
+    # không muốn vòng lặp claim tranh job trong lúc assert.
+    from app.core.config import get_settings as _gs
+    monkeypatch.setattr(_gs(), "jobs_worker_enabled", False)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
