@@ -8,6 +8,9 @@ from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
 from app.models.usage_log import UsageLog
 from app.models.user_api_key import UserApiKey
+from app.models.tool_audit import ToolAudit
+from app.models.job import Job
+from app.models.run_record import RunEvent
 
 __all__ = [
     "Base",
@@ -20,4 +23,7 @@ __all__ = [
     "MessageFeedback",
     "UsageLog",
     "UserApiKey",
+    "ToolAudit",
+    "Job",
+    "RunEvent",
 ]
