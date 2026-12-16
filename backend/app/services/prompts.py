@@ -48,10 +48,18 @@ def current_datetime_line(now: datetime | None = None) -> str:
     )
 
 
-def build_system_prompt(settings_prompt: str | None, with_tools: bool = False) -> str:
+def build_system_prompt(settings_prompt: str | None, with_tools: bool = False,
+                        memories: list | None = None) -> str:
     """Prompt trong conversation_settings được ưu tiên nếu có;
-    luôn kèm thời điểm hiện tại (§4); with_tools → thêm hướng dẫn dùng tool (§2)."""
+    luôn kèm thời điểm hiện tại (§4); with_tools → thêm hướng dẫn dùng tool (§2);
+    memories (WP-08) → mục "ghi nhớ người dùng" ngay sau persona."""
     base = settings_prompt or DEFAULT_SYSTEM_PROMPT
+    if memories:
+        lines = "\n".join(f"- [{m.kind}] {m.content}" for m in memories)
+        base += (
+            "\n\nThông tin ghi nhớ về người dùng (tôn trọng khi trả lời, "
+            "không tự thêm chi tiết chưa xác nhận):\n" + lines
+        )
     if with_tools:
         base += TOOLS_PROMPT
     return base + current_datetime_line()
