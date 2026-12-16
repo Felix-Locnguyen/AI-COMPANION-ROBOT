@@ -7,3 +7,7 @@ __pycache__/
 .vscode/
 .agent/
 .mimocode/
+# clone tham khảo (Mika) — không commit
+repo_clone/
+# kết quả test frontend
+frontend/test-results/
