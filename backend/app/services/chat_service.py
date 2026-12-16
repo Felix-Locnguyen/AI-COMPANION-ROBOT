@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 import uuid
 from typing import AsyncIterator
@@ -29,16 +30,26 @@ from app.services.providers.base import ProviderError
 from app.services.providers.waterfall import Waterfall
 from app.services.tools import ToolExecutor
 from app.services.tools.web import FETCH_PAGE_SPEC, WEB_SEARCH_SPEC, fetch_page, web_search
+from app.services.memory import extractor as memory_extractor
+from app.services.memory import store as memory_store
 from app.services.usage import budget as usage_budget
 from app.services.usage import pricing as usage_pricing
 
+logger = logging.getLogger("app.chat")
+
 
 def _build_tool_executor() -> ToolExecutor:
-    """Tool mặc định của AI Cube — Phase 2: web_search + fetch_page (§2)."""
-    return ToolExecutor(
-        [WEB_SEARCH_SPEC, FETCH_PAGE_SPEC],
-        {"web_search": web_search, "fetch_page": fetch_page},
-    )
+    """Tool của AI Cube: web_search + fetch_page (§2) + phone_control (WP-07,
+    chỉ khi điện thoại đã cấu hình — ẩn tool như Mika)."""
+    from app.core.config import get_settings
+    specs = [WEB_SEARCH_SPEC, FETCH_PAGE_SPEC]
+    handlers = {"web_search": web_search, "fetch_page": fetch_page}
+    s = get_settings()
+    if s.mika_enabled and s.mika_base_url and s.mika_token:
+        from app.services.mika.phone_tool import PHONE_CONTROL_SPEC, phone_control
+        specs.append(PHONE_CONTROL_SPEC)
+        handlers["phone_control"] = phone_control
+    return ToolExecutor(specs, handlers)
 
 
 async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
@@ -81,6 +92,15 @@ async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
     history = _build_history(db, conversation.id, setting.history_limit, text)
     db.commit()   # đọc xong → thả connection trước khi chờ AI (đúng đặc tả)
 
+    # 3b. Memory dài hạn (WP-08) — nhét vào system prompt (best-effort)
+    try:
+        from app.core.config import get_settings as _gs
+        memories = memory_store.list_memories(
+            db, user.id, limit=_gs().memory_max_items,
+        )
+    except Exception:
+        memories = []
+
     return {
         "text": text,
         "conversation": conversation,
@@ -91,6 +111,7 @@ async def prepare(db: Session, request: ChatRequest, user: User) -> dict:
         "key_error": key_error,
         "history": history,
         "user": user,
+        "memories": memories,
     }
 
 
@@ -116,7 +137,10 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
         conversation_id=conversation.id,
         recorder=recorder,
     )
-    system_prompt = prompts.build_system_prompt(setting.system_prompt, with_tools=True)
+    system_prompt = prompts.build_system_prompt(
+        setting.system_prompt, with_tools=True,
+        memories=prepared.get("memories"),
+    )
     started = time.monotonic()
     error_message: str | None = None
     total_timeout = get_settings().ai_total_timeout_seconds
@@ -204,6 +228,15 @@ async def send_message_stream(db: Session, prepared: dict) -> AsyncIterator[dict
         latency_ms=latency_ms,
         run_id=run_id,
     )
+
+    # 7b. Trích memory từ tin người dùng (WP-08) — best-effort, KHÔNG làm hỏng lượt
+    try:
+        for item in memory_extractor.extract_memories(text):
+            memory_store.add_memory(
+                db, user.id, item["kind"], item["content"], source="rules",
+            )
+    except Exception as e:
+        logger.warning("memory extract lỗi (bỏ qua): %s", e)
 
     # 8. done — data đúng shape ChatResponse (kèm nguồn web + nút Mở nếu có — §2)
     yield {"type": "done", "data": response}

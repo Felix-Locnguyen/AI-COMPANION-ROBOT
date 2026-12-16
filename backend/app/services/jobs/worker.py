@@ -15,7 +15,7 @@ from app.services.jobs import outbox
 
 logger = logging.getLogger("app.jobs")
 
-Handler = Callable[[dict], Awaitable[dict]]
+Handler = Callable[..., Awaitable[dict]]
 _HANDLERS: dict[str, Handler] = {}
 
 
@@ -31,12 +31,28 @@ def get_handler(kind: str) -> Handler | None:
     return _HANDLERS.get(kind)
 
 
-async def _echo(payload: dict) -> dict:
+async def _echo(payload: dict, **kwargs) -> dict:
     """Handler mặc định cho demo/test — trả nguyên payload."""
     return {"echo": payload}
 
 
 register("echo", _echo)
+
+# Handler phone (WP-07) — import ở đây để đăng ký khi worker được nạp;
+# mika.tasks chỉ phụ thuộc outbox/client (không vòng tròn).
+from app.services.mika.tasks import mika_run_task_handler  # noqa: E402
+
+register("mika_run_task", mika_run_task_handler)
+
+# Handler trigger (WP-09)
+from app.services.triggers.handler import trigger_run_handler  # noqa: E402
+
+register("trigger_run", trigger_run_handler)
+
+# Handler Telegram (WP-10) — chat pipeline + sendMessage
+from app.services.channels.telegram import handle_telegram_chat  # noqa: E402
+
+register("telegram_chat", handle_telegram_chat)
 
 
 async def run_once() -> bool:
@@ -53,7 +69,7 @@ async def run_once() -> bool:
             outbox.mark_failed(db, job, f"không có handler cho kind '{job.kind}'")
             return True
         try:
-            result = handler(job.payload or {})
+            result = handler(job.payload or {}, job=job, db=db)
             if inspect.isawaitable(result):
                 result = await result
             outbox.mark_succeeded(db, job, result if isinstance(result, dict) else {"result": result})

@@ -8,11 +8,13 @@ from fastapi.responses import JSONResponse
 
 from app.api import chat as chat_api
 from app.api import conversations as conversations_api
+from app.api import memory as memory_api
 from app.api import models as models_api
 from app.api import providers as providers_api
 from app.api import runs as runs_api
 from app.api import tasks as tasks_api
 from app.api import training as training_api
+from app.api import triggers as triggers_api
 from app.api import usage as usage_api
 from app.api import voice as voice_api
 from app.core.config import get_settings
@@ -43,10 +45,20 @@ async def lifespan(_: FastAPI):
     if settings.jobs_worker_enabled:
         from app.services.jobs.worker import start_worker
         worker_task = start_worker()
+    trigger_task = None
+    if settings.trigger_scheduler_enabled:
+        from app.services.triggers.scheduler import start_scheduler
+        trigger_task = start_scheduler()
+    from app.services.channels.telegram import start_telegram, stop_telegram
+    telegram_task = start_telegram()            # None nếu chưa có token (G4)
     yield
     if worker_task is not None:
         from app.services.jobs.worker import stop_worker
         await stop_worker(worker_task)
+    if trigger_task is not None:
+        from app.services.triggers.scheduler import stop_scheduler
+        await stop_scheduler(trigger_task)
+    await stop_telegram(telegram_task)
 
 
 app = FastAPI(title="Cube-Bot MK1 API", version="0.1.0", lifespan=lifespan)
@@ -92,3 +104,5 @@ app.include_router(voice_api.router, prefix="/api", tags=["voice"])
 app.include_router(tasks_api.router, prefix="/api", tags=["tasks"])
 app.include_router(runs_api.router, prefix="/api", tags=["runs"])
 app.include_router(usage_api.router, prefix="/api", tags=["usage"])
+app.include_router(memory_api.router, prefix="/api", tags=["memory"])
+app.include_router(triggers_api.router, prefix="/api", tags=["triggers"])
