@@ -1,0 +1,10 @@
+AI-COMPANION-ROBOT (Curb)
+Copyright 2026 Felix-Locnguyen
+
+This product includes portions of code and design patterns derived from
+Mika (github.com/wangzan101/Mika), licensed under the Apache License,
+Version 2.0 (see https://www.apache.org/licenses/LICENSE-2.0).
+
+Upstream Mika's LICENSE and NOTICE are retained at:
+  repo_clone/Mika/LICENSE
+  repo_clone/Mika/NOTICE

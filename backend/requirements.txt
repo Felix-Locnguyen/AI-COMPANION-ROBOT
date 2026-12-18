@@ -19,6 +19,7 @@ httpx==0.29.0
 
 # Giọng nói (AI Cube — Pha 1)
 faster-whisper==1.2.1    # STT cục bộ, hỗ trợ tiếng Việt
+av>=11,<19               # av 19 bỏ metadata_errors → faster-whisper 1.2.1 vỡ decode (pin)
 edge-tts==7.4.2          # TTS qua mạng (đổi được Piper sau)
 
 # Web access (AI Cube — Pha 2)
