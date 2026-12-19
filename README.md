@@ -43,6 +43,39 @@ OPENAI_API_KEY=
 AI_TIMEOUT_SECONDS=30
 ```
 
+### Kết nối điện thoại Mika (tùy chọn — để chat điều khiển điện thoại)
+
+Điện thoại chạy app [Mika](https://github.com/wangzan101/Mika) cùng Wi-Fi với máy tính, rồi thêm vào `backend/.env`:
+
+```dotenv
+MIKA_BASE_URL=http://<ip-phone>:8765      # Mika → Settings → Connect a computer → địa chỉ
+MIKA_TOKEN=<access-token>                 # Mika → More → Access token → Copy
+```
+
+- Thiếu 2 dòng này → tool `phone_control` bị **ẩn** (chat vẫn chạy bình thường, không điều khiển phone).
+- Khi **bật backend**, app tự **probe Mika 1 lần** (log: `Mika OK (…, server vX)` hoặc cảnh báo phone chưa trả lời) — không crash nếu phone đang ngủ; chỉ cần đánh thức phone rồi chat lại.
+- Phone cần: màn hình sáng (timeout ≥10 phút) + Mika foreground + Connect through Wi-Fi bật. Đổi IP (DHCP) → sửa lại `MIKA_BASE_URL`.
+- Tắt probe lúc boot bằng `MIKA_STARTUP_PROBE=false`.
+
+#### Kích hoạt/bật màn hình Mika
+
+Có 3 cách:
+
+1. **Trên điện thoại:** mở app Mika, vào **Settings → Remote access**, bật **Connect through Wi-Fi** và quyền bật màn hình từ xa. Trên màn hình khóa, cho phép Mika mở thiết bị theo đúng cơ chế Mika yêu cầu; không tự động nhập credential.
+2. **Qua API backend:**
+
+```bash
+# Kiểm tra trạng thái kết nối và màn hình
+curl http://127.0.0.1:8000/api/mika/status
+
+# Gửi yêu cầu bật màn hình
+curl -X POST http://127.0.0.1:8000/api/mika/wake
+```
+
+3. **Qua chat AI:** yêu cầu `Bật màn hình điện thoại` hoặc `Kiểm tra trạng thái điện thoại`. Tool `phone_control` hỗ trợ action `wake` và `state`; không cần gửi yêu cầu điều khiển nếu chỉ muốn bật màn hình.
+
+Wake chỉ gửi lệnh bật màn hình, không vượt qua màn hình khóa hoặc nhập PIN/mật khẩu. Nếu kết quả là `wake_failed`, hãy đánh thức/xoá khóa tay hoặc tăng timeout màn hình trên điện thoại rồi thử lại.
+
 ## 2. Cài môi trường Python
 
 Từ thư mục gốc dự án:
@@ -99,6 +132,17 @@ CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' python -m uvicorn app
 ```bash
 CORS_ORIGINS='http://localhost:5175,http://127.0.0.1:5175' python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
+
+**Khi bật backend, log khởi động sẽ kiểm tra kết nối tự động:**
+
+```
+INFO  SearXNG OK (http://localhost:8888)
+INFO  Mika OK (http://192.168.1.104:8765, server v0.1.68) — phone_control sẵn sàng
+```
+
+- Phone **đang awake** → thấy dòng `Mika OK …` là chat điều khiển điện thoại được ngay.
+- Phone **ngủ/chưa bật Wi-Fi** → thấy dòng cảnh báo `Mika không phản hồi …` (backend vẫn chạy bình thường; chỉ cần đánh thức phone rồi gửi lại lệnh — không cần restart).
+- Chưa cấu hình `MIKA_BASE_URL`/`MIKA_TOKEN` → thấy `Mika: chưa cấu hình …` (tool `phone_control` bị ẩn).
 
 Địa chỉ kiểm tra:
 

@@ -23,12 +23,17 @@ PHONE_CONTROL_SPEC = ToolSpec(
     parameters={
         "type": "object",
         "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["control", "wake", "state"],
+                "description": "control = chạy tác vụ thường; wake = chỉ bật màn hình; state = kiểm tra trạng thái màn hình và khóa.",
+            },
             "goal": {
                 "type": "string",
-                "description": "Việc cần làm trên điện thoại, nói tự nhiên (vd 'mở Cài đặt, đọc phiên bản Android').",
+                "description": "Việc cần làm trên điện thoại, nói tự nhiên (vd 'mở Cài đặt, đọc phiên bản Android'). Bắt buộc khi action=control.",
             },
         },
-        "required": ["goal"],
+        "required": [],
     },
 )
 
@@ -41,6 +46,18 @@ async def phone_control(args: dict) -> dict:
             "note": ("Điện thoại chưa kết nối — báo người dùng mở Mika, bật "
                      "Connect through Wi-Fi và cấu hình MIKA_BASE_URL/MIKA_TOKEN."),
         }
+    action = (args.get("action") or "control").strip().lower()
+    if action not in {"control", "wake", "state"}:
+        raise ToolError("action phải là control, wake hoặc state")
+
+    try:
+        if action == "wake":
+            return {"ok": True, "status": "done", "result": await client.wake_device()}
+        if action == "state":
+            return {"ok": True, "status": "done", "result": await client.device_state()}
+    except MikaError as e:
+        return {"ok": False, "status": "error", "note": str(e)}
+
     goal = (args.get("goal") or "").strip()
     if not goal:
         raise ToolError("goal không được rỗng")

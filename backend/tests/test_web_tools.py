@@ -251,9 +251,13 @@ async def test_chat_truyen_tools_sources_va_openurl(client, monkeypatch, patch_c
     assert "Thời điểm hiện tại:" in kw["system_prompt"]
     assert "KHÔNG bịa thông tin" in kw["system_prompt"]
 
-    # Tools truyền xuống provider đúng schema
+    # Tools truyền xuống provider đúng schema (phone_control chỉ có khi đã cấu hình Mika)
     names = {t["function"]["name"] for t in kw["tools"]}
-    assert names == {"web_search", "fetch_page"}
+    assert {"web_search", "fetch_page"} <= names
+    from app.core.config import get_settings
+    s = get_settings()
+    expect_phone = s.mika_enabled and s.mika_base_url and s.mika_token
+    assert ("phone_control" in names) == bool(expect_phone)
     assert kw["execute_tool"] is not None
 
 

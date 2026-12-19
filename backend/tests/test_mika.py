@@ -72,6 +72,10 @@ def _fake_mika_httpx(monkeypatch, *, final_status="done", task_extra=None):
                 return _FakeResp(body)
             if "/tasks/" in url:
                 return _FakeResp({"task_id": "t-1", "status": final_status})
+            if url.endswith("/api/v1/device"):
+                return _FakeResp({"status": "state", "interactive": False, "ready": False})
+            if url.endswith("/api/v1/device/wake"):
+                return _FakeResp({"status": "awake", "interactive": True, "ready": False})
             raise AssertionError(f"URL bất ngờ: {url}")
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
@@ -94,6 +98,20 @@ def test_client_gui_dung_url_headers(monkeypatch):
 
     data = asyncio.run(client.wait_until_done("t-1", deadline_s=10, poll_s=0))
     assert data["status"] == "done"
+
+
+def test_client_state_va_wake_device(monkeypatch):
+    _cfg_mika(monkeypatch)
+    calls = _fake_mika_httpx(monkeypatch)
+    client = get_client()
+
+    state = asyncio.run(client.device_state())
+    wake = asyncio.run(client.wake_device())
+
+    assert state["interactive"] is False
+    assert wake["status"] == "awake"
+    assert calls[-2]["url"].endswith("/api/v1/device")
+    assert calls[-1]["url"].endswith("/api/v1/device/wake")
 
 
 def test_get_client_none_khi_thieu_cau_hinh(monkeypatch):
@@ -137,6 +155,18 @@ async def test_phone_tool_thanh_cong_tra_ket_qua(monkeypatch):
     out = await phone_control({"goal": "mở Cài đặt"})
     assert out["ok"] is True and out["status"] == "done"
     assert out["result"]["result"]["summary"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_phone_tool_wake_va_state(monkeypatch):
+    _cfg_mika(monkeypatch)
+    _fake_mika_httpx(monkeypatch)
+
+    wake = await phone_control({"action": "wake"})
+    state = await phone_control({"action": "state"})
+
+    assert wake["ok"] is True and wake["result"]["status"] == "awake"
+    assert state["ok"] is True and state["result"]["interactive"] is False
 
 
 @pytest.mark.asyncio

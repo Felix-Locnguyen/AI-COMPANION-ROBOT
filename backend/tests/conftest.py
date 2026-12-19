@@ -60,6 +60,9 @@ def client(db, test_engine, monkeypatch):
     monkeypatch.setattr(_gs(), "jobs_worker_enabled", False)
     # Tắt trigger scheduler trong test (WP-09) — test gọi tick() trực tiếp.
     monkeypatch.setattr(_gs(), "trigger_scheduler_enabled", False)
+    # Tắt probe Mika lúc boot (WP-07) — TestClient tạo per-test, probe phone
+    # thật sẽ làm chậm/treo suite.
+    monkeypatch.setattr(_gs(), "mika_startup_probe", False)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

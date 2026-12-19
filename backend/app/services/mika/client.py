@@ -52,6 +52,14 @@ class MikaClient:
     async def info(self) -> dict:
         return await self._req("GET", "/api/v1")
 
+    async def device_state(self) -> dict:
+        """Đọc trạng thái màn hình và khóa trên điện thoại."""
+        return await self._req("GET", "/api/v1/device")
+
+    async def wake_device(self) -> dict:
+        """Gửi yêu cầu bật màn hình; chỉ hoạt động khi Mika bật quyền remote wake."""
+        return await self._req("POST", "/api/v1/device/wake", {})
+
     async def run_task(self, goal: str) -> dict:
         data = await self._req("POST", "/api/v1/tasks", {"goal": goal})
         if not (data.get("task_id") or data.get("id")):
@@ -85,9 +93,11 @@ class MikaClient:
         raise MikaError(f"Task {task_id} chưa xong sau {deadline_s:g}s")
 
 
-def get_client() -> MikaClient | None:
-    """None khi thiếu cấu hình (tool/API tự ẩn hoặc báo lỗi rõ)."""
+def get_client(timeout: float | None = None) -> MikaClient | None:
+    """None khi thiếu cấu hình (tool/API tự ẩn hoặc báo lỗi rõ).
+    `timeout` cho probe startup (ngắn, không giữ app chờ phone30s)."""
     s = get_settings()
     if not s.mika_enabled or not s.mika_base_url or not s.mika_token:
         return None
-    return MikaClient(s.mika_base_url, s.mika_token)
+    return MikaClient(s.mika_base_url, s.mika_token,
+                      timeout=timeout or 30.0)
