@@ -1,0 +1,55 @@
+# Docker安装Server
+
+version: '3'
+services:
+  xiaozhi-esp32-server:
+    image: ghcr.nju.edu.cn/xinnan-tech/xiaozhi-esp32-server:server_latest
+    container_name: xiaozhi-esp32-server
+    restart: always
+    # edge-tts 7.3.1 có bug WS bị cắt sớm (No audio was received) — 7.4.2 tự retry (PR #529)
+    command: sh -c "pip install -q edge-tts==7.4.2 && exec python app.py"
+    security_opt:
+      - seccomp:unconfined
+    extra_hosts:
+      # server-MCP → mcp_server trên host (GĐ3, .mcp_server_settings.json)
+      - "host.docker.internal:host-gateway"
+    environment:
+      - TZ=UTC
+    ports:
+      # ws服务端
+      - "8000:8000"
+      # http服务的端口，用于简单OTA接口(单服务部署)，以及视觉分析接口
+      - "8003:8003"
+    volumes:
+      # 配置文件目录
+      - ./data:/opt/xiaozhi-esp32-server/data
+      # 模型文件挂接，很重要
+      - ./models/SenseVoiceSmall/model.pt:/opt/xiaozhi-esp32-server/models/SenseVoiceSmall/model.pt
+      # patch: strip schema keys (default/minimum/...) mà proto Schema của Google từ chối
+      - ./patches/gemini.py:/opt/xiaozhi-esp32-server/core/providers/llm/gemini/gemini.py
+      # patch: Groq không nhận `thinking:{type:...}` — chỉ gửi reasoning_effort
+      - ./patches/openai.py:/opt/xiaozhi-esp32-server/core/providers/llm/openai/openai.py
+      # patch: few-shot function_call tiếng Việt (GĐ3 — gốc Trung khiến Gemini reply Trung)
+      - ./patches/connection.py:/opt/xiaozhi-esp32-server/core/connection.py
+      # patch: must-call list thêm mika_control (GĐ3 — model từ chối gọi tool điện thoại)
+      - ./patches/agent-base-prompt.txt:/opt/xiaozhi-esp32-server/agent-base-prompt.txt
+
+  # Bridge NDJSON chat (frontend) → WS text-inject (xiaozhi) + proxy backend cũ
+  bridge:
+    image: ghcr.nju.edu.cn/xinnan-tech/xiaozhi-esp32-server:server_latest
+    container_name: xiaozhi-bridge
+    restart: always
+    command: python /opt/bridge/bridge.py
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - TZ=UTC
+      - XIAOZHI_WS_URL=ws://xiaozhi-esp32-server:8000/xiaozhi/v1/
+      - OLD_BACKEND_URL=http://host.docker.internal:8001
+      - BRIDGE_PORT=8010
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./bridge:/opt/bridge
+    depends_on:
+      - xiaozhi-esp32-server

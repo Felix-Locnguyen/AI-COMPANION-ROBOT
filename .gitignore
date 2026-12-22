@@ -5,9 +5,12 @@ dist/
 __pycache__/
 .venv/
 .vscode/
-.agent/
+agent/
 .mimocode/
 # clone tham khảo (Mika) — không commit
 repo_clone/
 # kết quả test frontend
 frontend/test-results/
+# xiaozhi server runtime: .config.yaml chứa key, model.pt ~900MB
+deploy/xiaozhi-server/data/
+deploy/xiaozhi-server/models/
