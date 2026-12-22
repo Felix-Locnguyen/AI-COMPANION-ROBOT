@@ -133,22 +133,6 @@
         </button>
       </div>
 
-      <!-- Trạng thái hội thoại giọng nói: Ready · Listening · Processing · Speaking (§1) -->
-      <div id="voice-status" class="flex items-center justify-between px-1">
-        <div class="flex items-center gap-2">
-          <span id="voice-state-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span id="voice-state-text" class="font-mono text-[10px] uppercase tracking-wider text-zinc-500">Ready</span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button id="btn-tts-stop" type="button" class="hidden px-2 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 transition-colors">
-            Dừng phát
-          </button>
-          <button id="btn-tts-replay" type="button" class="hidden px-2 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition-colors">
-            Phát lại
-          </button>
-        </div>
-      </div>
-
       <!-- File/image preview above the pill (before send) -->
       <div id="attachment-preview" class="hidden items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slateLab-850 border border-slateLab-700">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -258,7 +242,7 @@
             class="flex-1 bg-transparent text-zinc-100 placeholder-zinc-500 text-sm leading-6 py-1.5 px-1 resize-none focus:outline-none max-h-36 overflow-y-auto"
           ></textarea>
 
-          <!-- Right cluster: Think · Mic · Voice/Send -->
+          <!-- Right cluster: Think · Gửi -->
           <div class="flex items-center gap-1 sm:gap-1.5 pb-0.5 pr-0.5 shrink-0">
             <!-- Think (chưa phát triển) -->
             <div class="relative group">
@@ -280,34 +264,20 @@
               </div>
             </div>
 
-            <!-- Mic (Speech-to-Text — faster-whisper qua backend; chỉ localhost/HTTPS) -->
-            <button
-              id="btn-mic"
-              type="button"
-              title="Nhập bằng giọng nói — chỉ hoạt động trên localhost hoặc HTTPS"
-              class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-all"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                <line x1="12" y1="19" x2="12" y2="22"></line>
-              </svg>
-            </button>
-
-            <!-- Action: rỗng → Voice Mode · có nội dung → Gửi -->
+            <!-- Action: luôn Gửi (voice mode đã gỡ — T2.3) -->
             <button
               id="btn-action"
               type="button"
-              title="Trò chuyện trực tiếp với AI"
-              class="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center transition-all shadow-md shrink-0"
+              title="Gửi tin nhắn"
+              class="w-9 h-9 rounded-full bg-white hover:bg-neutral-200 text-black flex items-center justify-center transition-all shadow-md shrink-0"
             >
-              <svg id="icon-voice-wave" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <svg id="icon-voice-wave" class="w-4 h-4 fill-current hidden" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="4" y="10" width="2.2" height="4" rx="1.1"></rect>
                 <rect x="8.5" y="6" width="2.2" height="12" rx="1.1"></rect>
                 <rect x="13" y="4" width="2.2" height="16" rx="1.1"></rect>
                 <rect x="17.5" y="8" width="2.2" height="8" rx="1.1"></rect>
               </svg>
-              <svg id="icon-send" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg id="icon-send" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="12" y1="19" x2="12" y2="5"></line>
                 <polyline points="5 12 12 5 19 12"></polyline>
               </svg>
@@ -321,64 +291,6 @@
 
   <!-- Toast notifications (thay cho alert — idea.md) -->
   <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
-
-  <!-- Voice Mode modal (idea.md — xem trước, không có audio pipeline) -->
-  <div id="voice-live-modal" class="hidden fixed inset-0 z-50 bg-slateLab-950/95 backdrop-blur-sm flex flex-col items-center justify-between p-4 sm:p-6">
-    <div class="w-full max-w-xl flex items-center justify-between pt-1">
-      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slateLab-850 border border-slateLab-700 text-xs text-zinc-300">
-        <span id="voice-status-dot" class="w-2 h-2 rounded-full bg-sky-400 animate-pulse-soft"></span>
-        <span id="voice-modal-model">Mặc định</span>
-        <span class="text-zinc-600">•</span>
-        <span id="voice-status-text" class="text-zinc-500">Chế độ xem trước</span>
-      </div>
-    </div>
-
-    <div class="my-auto flex flex-col items-center gap-4">
-      <div id="voice-orb" class="voice-orb w-32 h-32 sm:w-36 sm:h-36 rounded-full"></div>
-      <p class="font-mono text-[10px] text-zinc-500 uppercase tracking-wider">Tính năng Voice Mode đang phát triển</p>
-    </div>
-
-    <div class="w-full max-w-xl mx-auto">
-      <div class="w-full bg-slateLab-850 border border-slateLab-700 rounded-[28px] px-4 pt-3.5 pb-3 flex flex-col gap-3 shadow-2xl">
-        <input id="voice-type-input" type="text" placeholder="Type"
-          class="w-full bg-transparent text-zinc-100 placeholder-zinc-500 text-sm focus:outline-none px-1" />
-        <div class="flex items-center justify-between">
-          <button id="btn-voice-attach" type="button" title="Thêm tệp hoặc ảnh"
-            class="w-9 h-9 -ml-1.5 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-          </button>
-          <div class="flex items-center gap-2.5">
-            <button id="btn-voice-mute" type="button" title="Tắt / Bật Micro (xem trước)"
-              class="w-9 h-9 rounded-full bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 flex items-center justify-center border border-slateLab-700 transition-colors">
-              <svg id="icon-voice-mic-off" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="2" x2="22" y1="2" y2="22"></line>
-                <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"></path>
-                <path d="M5 10v2a7 7 0 0 0 12 5"></path>
-                <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"></path>
-                <path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path>
-                <line x1="12" x2="12" y1="19" y2="22"></line>
-              </svg>
-              <svg id="icon-voice-mic-on" class="hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                <line x1="12" x2="12" y1="19" y2="22"></line>
-              </svg>
-            </button>
-            <button id="btn-voice-close" type="button" title="Kết thúc Voice Mode"
-              class="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center shadow-md transition-colors">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- Three.js 3D robot simulation & AI chat engine -->
   <script type="module" src="/js/main.js"></script>

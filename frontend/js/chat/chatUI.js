@@ -10,17 +10,6 @@
       return now.toTimeString().slice(0, 5);
     }
 
-    // Chip nguồn trả lời: AI THẬT (backend gọi model) vs MÔ PHỎNG (fallback)
-    function sourceChip(source) {
-      if (source === 'ai') {
-        return '<span data-source-chip class="font-mono text-[9px] font-semibold px-1.5 py-px rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AI THẬT</span>';
-      }
-      if (source === 'fallback') {
-        return '<span data-source-chip class="font-mono text-[9px] font-semibold px-1.5 py-px rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">MÔ PHỎNG</span>';
-      }
-      return '';
-    }
-
     // Lỗi (mất backend, validate...) — hiện giữa khung chat, không che bằng mô phỏng
     export function appendErrorBubble(text) {
       const wrapper = document.createElement('div');
@@ -33,9 +22,8 @@
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
 
-    // Nguồn web + nút Mở + badge — dùng chung cho appendMessage và finalize (S4)
+    // Badge màn hình + link nguồn/openUrl (nếu backend trả) — dùng chung appendMessage/finalize
     function appendExtras(wrapper, extras, badgeText) {
-      // Nguồn web từ web_search — link hiển thị, voice chỉ đọc tên nguồn (§2)
       const sources = extras && extras.sources;
       if (Array.isArray(sources) && sources.length > 0) {
         const srcBox = document.createElement('div');
@@ -48,19 +36,10 @@
           a.className = 'font-mono text-[10px] text-sky-400 hover:underline truncate max-w-[300px]';
           a.textContent = `↗ ${s.title || s.url}`;
           srcBox.appendChild(a);
-          // WP-04: nhãn trust — nguồn web luôn "không tin cậy" (chưa xác minh)
-          if (s.trust) {
-            const trust = document.createElement('span');
-            trust.className = 'font-mono text-[9px] px-1.5 py-px rounded bg-amber-500/10 text-amber-500/90 border border-amber-500/25 self-start';
-            trust.textContent = 'không tin cậy';
-            trust.title = 'Nội dung từ web — model chưa xác minh, hãy kiểm tra lại';
-            srcBox.appendChild(trust);
-          }
         });
         wrapper.appendChild(srcBox);
       }
 
-      // Nút "Mở" — CHỈ mở khi người dùng bấm, không bao giờ tự động (§2)
       if (extras && extras.openUrl) {
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
@@ -81,8 +60,8 @@
       }
     }
 
-    function _robotMetaHtml(source) {
-      return `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span>${sourceChip(source)}<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
+    function _robotMetaHtml() {
+      return `<span class="font-mono text-[10px] font-semibold text-sky-400 uppercase">AI Cube</span><span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span>`;
     }
 
     function _scrollBottom() {
@@ -96,7 +75,7 @@
 
       const meta = document.createElement('div');
       meta.className = 'flex items-center gap-2 mb-1';
-      meta.innerHTML = _robotMetaHtml(null);          // chip nguồn thêm khi finalize
+      meta.innerHTML = _robotMetaHtml();
 
       const bubble = document.createElement('div');
       bubble.className = 'bg-slateLab-800 border border-slateLab-700 text-zinc-100 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-sm';
@@ -112,17 +91,16 @@
           bubble.textContent = text;
           _scrollBottom();
         },
-        /** Hoàn tất: text cuối (authoritative), chip nguồn, badge, sources/openUrl. */
-        finalize({ text = null, source = null, badgeText = null, extras = null } = {}) {
+        /** Hoàn tất: text cuối (authoritative) + badge/sources/openUrl nếu có. */
+        finalize({ text = null, badgeText = null, extras = null } = {}) {
           if (text !== null) bubble.textContent = text;
-          meta.innerHTML = _robotMetaHtml(source);
           appendExtras(wrapper, extras, badgeText);
           _scrollBottom();
         },
       };
     }
 
-    export function appendMessage(role, text, badgeText = null, source = null, extras = null) {
+    export function appendMessage(role, text, badgeText = null, extras = null) {
       const isUser = role === 'user';
       const wrapper = document.createElement('div');
       wrapper.className = `flex flex-col ${isUser ? 'items-end ml-auto' : 'items-start'} max-w-[90%]`;
@@ -131,7 +109,7 @@
       meta.className = 'flex items-center gap-2 mb-1';
       meta.innerHTML = isUser
         ? `<span class="font-mono text-[10px] text-zinc-500">${getCurrentTimeStr()}</span><span class="font-mono text-[10px] font-semibold text-zinc-300 uppercase">BẠN</span>`
-        : _robotMetaHtml(source);
+        : _robotMetaHtml();
 
       const bubble = document.createElement('div');
       bubble.className = isUser
