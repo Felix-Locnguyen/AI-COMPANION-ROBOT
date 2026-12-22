@@ -10,22 +10,9 @@ import {
   appendTypingIndicator,
   removeTypingIndicator,
 } from './chatUI.js';
-import { sendChatMessageStream, setModel, fetchVoiceConfig, transcribeAudio } from '../api/robotApi.js';
+import { sendChatMessageStream, setModel } from '../api/robotApi.js';
 import { initBrainDropdown } from './brainDropdown.js';
 import { initAttachment, hasAttachment, clearAttachment } from './attachment.js';
-import { initVoiceMode, openVoiceLive } from './voiceMode.js';
-import {
-  setVoiceState,
-  getVoiceState,
-  onVoiceStateChange,
-} from './voiceStatus.js';
-import {
-  configureVoiceInput,
-  isRecording,
-  startRecording,
-  stopRecording,
-} from './voiceInput.js';
-import { initTtsPlayer, speak } from './ttsPlayer.js';
 import { showToast } from './toast.js';
 import { setRobotExpression, triggerSpeakingMode } from '../oled/expressionController.js';
 
@@ -47,7 +34,7 @@ function clearChatHistory() {
         </svg>
       </div>
       <h2 class="font-display text-lg font-semibold text-zinc-100">Tôi có thể giúp gì cho bạn?</h2>
-      <p class="text-xs text-zinc-500 max-w-[280px]">Chọn não AI ở thanh chat, đính kèm tệp hoặc nhấn nút sóng âm để trò chuyện.</p>
+      <p class="text-xs text-zinc-500 max-w-[280px]">Chọn não AI ở thanh chat, đính kèm tệp hoặc nhập tin và nhấn Enter để trò chuyện.</p>
     </div>
   `;
   setRobotExpression('idle');
@@ -84,28 +71,16 @@ function resizeInput() {
   chatInputEl.style.height = `${Math.min(chatInputEl.scrollHeight, 144)}px`;
 }
 
-/** Rỗng → nút Voice (sóng âm xanh) · có nội dung (text hoặc tệp) → nút Gửi (mũi tên). */
+/** Nút hành động luôn ở chế độ Gửi (voice mode đã gỡ — T2.3). */
 function updateActionButtonState() {
-  const hasContent = chatInputEl.value.trim().length > 0 || hasAttachment();
-  const sendActive = actionBtnEl.dataset.mode === 'send';
-
-  if (hasContent && !sendActive) {
-    actionBtnEl.dataset.mode = 'send';
-    voiceIconEl.classList.add('hidden');
-    sendIconEl.classList.remove('hidden');
-    actionBtnEl.title = 'Gửi tin nhắn';
-    actionBtnEl.classList.replace('bg-sky-500', 'bg-white');
-    actionBtnEl.classList.replace('hover:bg-sky-400', 'hover:bg-neutral-200');
-    actionBtnEl.classList.replace('text-slate-950', 'text-black');
-  } else if (!hasContent && sendActive) {
-    actionBtnEl.dataset.mode = 'voice';
-    voiceIconEl.classList.remove('hidden');
-    sendIconEl.classList.add('hidden');
-    actionBtnEl.title = 'Trò chuyện trực tiếp với AI';
-    actionBtnEl.classList.replace('bg-white', 'bg-sky-500');
-    actionBtnEl.classList.replace('hover:bg-neutral-200', 'hover:bg-sky-400');
-    actionBtnEl.classList.replace('text-black', 'text-slate-950');
-  }
+  if (actionBtnEl.dataset.mode === 'send') return;
+  actionBtnEl.dataset.mode = 'send';
+  voiceIconEl.classList.add('hidden');
+  sendIconEl.classList.remove('hidden');
+  actionBtnEl.title = 'Gửi tin nhắn';
+  actionBtnEl.classList.replace('bg-sky-500', 'bg-white');
+  actionBtnEl.classList.replace('hover:bg-sky-400', 'hover:bg-neutral-200');
+  actionBtnEl.classList.replace('text-slate-950', 'text-black');
 }
 
 /** Enter gửi · Shift+Enter xuống dòng (mock handleKeyDown). */
@@ -116,12 +91,10 @@ function handleInputKeyDown(e) {
   }
 }
 
-/** Nút hành động: có nội dung → gửi · rỗng → mở Voice Mode. */
+/** Nút hành động: có nội dung → gửi · rỗng → không làm gì (voice mode đã gỡ). */
 function handleActionButtonClick() {
   if (chatInputEl.value.trim() || hasAttachment()) {
     chatFormEl.requestSubmit();
-  } else {
-    openVoiceLive();
   }
 }
 
@@ -131,7 +104,7 @@ function resetInput() {
   updateActionButtonState();
 }
 
-/** Một lượt chat dùng chung (text + voice). Trả data hoặc null khi lỗi. */
+/** Một lượt chat. Trả data hoặc null khi lỗi. */
 async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   if (appendUser) appendMessage('user', text);
   appendTypingIndicator();
@@ -140,7 +113,7 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   setRobotExpression('thinking');
 
   // Stream (S4): delta đầu tiên → bỏ typing, hiện bubble và viết dần;
-  // done → chốt text (authoritative) + chip nguồn + sources/openUrl.
+  // done → chốt text (authoritative) + badge/sources nếu có.
   let bubbleHandle = null;
   let streamed = '';
   const onDelta = (delta) => {
@@ -160,7 +133,7 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
     if (bubbleHandle) bubbleHandle.finalize({ text: streamed });   // giữ partial đã hiện
     setRobotExpression('idle');
     showToast(err instanceof TypeError
-      ? 'Không kết nối được backend — kiểm tra server đã chạy (http://localhost:8000).'
+      ? 'Không kết nối được backend — kiểm tra server đã chạy (http://localhost:8010).'
       : `Lỗi gửi tin: ${err.message}`, 'error');
     return null;
   }
@@ -176,14 +149,12 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   const speakDuration = Math.min(5500, Math.max(2200, replyText.length * 42));
   triggerSpeakingMode(speakDuration, postExpr);
 
-  // source: 'ai' (trả lời thật) | 'fallback' (mô phỏng) → hiện chip tương ứng
-  // extras: link nguồn web_search + nút Mở (openUrl) — không tự động mở (§2)
   const badgeText = '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]';
   const extras = { sources: data.sources, openUrl: data.openUrl };
   if (bubbleHandle) {
-    bubbleHandle.finalize({ text: replyText, source: data.source, badgeText, extras });
+    bubbleHandle.finalize({ text: replyText, badgeText, extras });
   } else {
-    appendMessage('robot', replyText, badgeText, data.source, extras);
+    appendMessage('robot', replyText, badgeText, extras);
   }
   return data;
 }
@@ -199,93 +170,14 @@ async function handleChatSubmit(e) {
   resetInput();
   chatInputEl.disabled = true;
   actionBtnEl.disabled = true;
-  setVoiceState('processing');
   const data = await runChatTurn(text, 'text');
   chatInputEl.disabled = false;
   actionBtnEl.disabled = false;
 
-  if (data) {
-    try {
-      await speak(data.reply);  // Đọc câu trả lời cho cả lượt chat nhập bằng text
-    } catch {
-      setVoiceState('ready');
-      showToast('Không phát được giọng nói — câu trả lời vẫn hiển thị.', 'info');
-    }
-  } else {
-    setVoiceState('ready');
-  }
   chatInputEl.focus();
 }
 
 // ---------------------------------------------------------------------------
-// Giọng nói (AI Cube Pha 1 — §1)
-// ---------------------------------------------------------------------------
-
-/** Mic: bấm để bắt đầu ghi, bấm lại để dừng (§1). */
-async function handleMicClick() {
-  const state = getVoiceState();
-  if (state === 'speaking' || state === 'processing') return;   // đang nói/thinking thì tắt mic
-
-  if (isRecording()) {
-    const blob = await stopRecording();
-    await processVoiceBlob(blob);
-    return;
-  }
-  try {
-    await startRecording();          // lỗi quyền mic → ném Error kèm hướng dẫn
-    setVoiceState('listening');
-  } catch (err) {
-    showToast(err.message, 'error'); // hướng dẫn cấp quyền + ghi chú localhost/HTTPS
-    setVoiceState('ready');
-  }
-}
-
-/** Dừng ghi vì im lặng ~1.5s → xử lý như nhau với dừng thủ công. */
-async function processAutoStopped(e) {
-  if (getVoiceState() !== 'listening') return;
-  await processVoiceBlob(e.detail && e.detail.blob);
-}
-
-/** STT xong → hiện tin NGAY → gửi AI (voice) → đọc reply (§1). */
-async function processVoiceBlob(blob) {
-  if (!blob) {
-    setVoiceState('ready');
-    return;
-  }
-  setVoiceState('processing');
-
-  let text;
-  try {
-    text = await transcribeAudio(blob);
-  } catch (err) {
-    // "Không nghe rõ — mời bạn nói lại." (400) hoặc lỗi STT — KHÔNG đoán nội dung
-    showToast(err.message, 'error');
-    setVoiceState('ready');
-    return;
-  }
-
-  appendMessage('user', text);       // hiện trước khi AI trả lời (§1)
-
-  chatInputEl.disabled = true;
-  actionBtnEl.disabled = true;
-  const data = await runChatTurn(text, 'voice', false);
-  chatInputEl.disabled = false;
-  actionBtnEl.disabled = false;
-
-  if (!data) {
-    setVoiceState('ready');
-    return;
-  }
-
-  try {
-    await speak(data.reply);         // onSpeakStart → 'speaking', onSpeakEnd → 'ready'
-  } catch {
-    setVoiceState('ready');
-    // TTS lỗi → câu trả lời vẫn hiển thị dưới dạng text (§1)
-    showToast('Không phát được giọng nói — câu trả lời vẫn hiển thị.', 'info');
-  }
-}
-
 // Chat event wiring
 chatFormEl.addEventListener('submit', handleChatSubmit);
 document.getElementById('btn-clear-log').addEventListener('click', clearChatHistory);
@@ -293,7 +185,7 @@ document.querySelectorAll('[data-prompt]').forEach((btn) => {
   btn.addEventListener('click', () => sendQuickPrompt(btn.dataset.prompt));
 });
 
-// Input bar: auto-resize, Enter/Shift+Enter, nút Voice/Send, nút Think
+// Input bar: auto-resize, Enter/Shift+Enter, nút Gửi, nút Think
 chatInputEl.addEventListener('input', () => {
   resizeInput();
   updateActionButtonState();
@@ -303,7 +195,7 @@ actionBtnEl.addEventListener('click', handleActionButtonClick);
 document.getElementById('btn-think').addEventListener('click', () => {
   showToast('Tính năng điều chỉnh mức độ tư duy (Think) đang được phát triển.', 'info');
 });
-actionBtnEl.dataset.mode = 'voice';
+actionBtnEl.dataset.mode = 'send';
 updateActionButtonState();
 
 // Đổi model qua dropdown "Đổi Não" (thay cho #model-select + modal key)
@@ -311,30 +203,3 @@ initBrainDropdown(handleModelChange);
 
 // Đính kèm tệp (preview-only)
 initAttachment({ onChange: updateActionButtonState });
-
-// Giọng nói (AI Cube Pha 1): trạng thái · mic · TTS · cấu hình từ .env backend
-document.getElementById('btn-mic').addEventListener('click', handleMicClick);
-document.addEventListener('voice:auto-stopped', processAutoStopped);
-initTtsPlayer({
-  speakStart: () => setVoiceState('speaking'),
-  speakEnd: () => setVoiceState('ready'),
-});
-onVoiceStateChange((state) => {
-  // Tắt mic khi AI đang nói / đang xử lý — robot không nghe chính giọng mình (§1)
-  const mic = document.getElementById('btn-mic');
-  mic.disabled = state === 'speaking' || state === 'processing';
-  mic.classList.toggle('opacity-40', mic.disabled);
-});
-fetchVoiceConfig()
-  .then(configureVoiceInput)
-  .catch(() => { /* backend chưa chạy → giữ mặc định 1500ms */ });
-
-// Voice Mode modal: Type + Enter → gửi qua chat flow hiện tại
-initVoiceMode({
-  onSubmitText: (value) => {
-    chatInputEl.value = value;
-    resizeInput();
-    updateActionButtonState();
-    chatFormEl.requestSubmit();
-  },
-});
