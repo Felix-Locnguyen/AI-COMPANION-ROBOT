@@ -193,6 +193,14 @@ Bạn: "Hôm nay thời tiết Hà Nội thế nào?"
 
 **Tổng: ~2–3 tuần** · Gate sống còn: **M1 phải nghe hiểu tiếng Việt**
 
+### Cập nhật GĐ4.5 — gateway Đổi Não (2026-12-24)
+
+Backend Curb **không retire hẳn**: vẫn chạy `:8001` nhưng chỉ còn **gateway
+OpenAI-compatible `POST /v1/chat/completions`** + **dropdown Đổi Não**
+(`GET /api/models`, `PATCH …/settings` → `users.active_model_id`). Chat LLM đi
+`bridge → xiaozhi → CurbLLM → gateway → upstream` (Ollama/Groq/Gemini…);
+agent/chat/voice/training/mika API cũ đã xóa (GĐ5). Xem `docs/XIAOZHI-API-NOTES.md` §8.
+
 ---
 
 ## 6. Rủi ro & điểm cần kiểm chứng

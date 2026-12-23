@@ -8,3 +8,11 @@ Version 2.0 (see https://www.apache.org/licenses/LICENSE-2.0).
 Upstream Mika's LICENSE and NOTICE are retained at:
   repo_clone/Mika/LICENSE
   repo_clone/Mika/NOTICE
+
+This product includes portions of code and design patterns derived from
+xiaozhi-esp32-server (github.com/xinnan-tech/xiaozhi-esp32-server), licensed
+under the MIT License (see repo_clone/xiaozhi-esp32-server/LICENSE).
+
+This product includes portions of code and design patterns derived from
+py-xiaozhi (github.com/huangjunsen0406/py-xiaozhi), licensed under the MIT
+License (see repo_clone/py-xiaozhi/LICENSE).

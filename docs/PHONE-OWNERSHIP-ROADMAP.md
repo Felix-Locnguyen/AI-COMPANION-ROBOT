@@ -9,7 +9,7 @@
 **Bạn phụ thuộc vào CONTRACT, không phụ thuộc vào CODE.**
 
 Hợp đồng duy nhất giữa backend và điện thoại là REST `/api/v1`
-(xem `backend/app/services/mika/client.py`, đã verify trên phone v0.1.61):
+(xem `mcp_server/mika_client.py`, đã verify trên phone v0.1.61):
 
 ```
 GET  /api/v1                     → discovery (capabilities)
@@ -94,7 +94,7 @@ git diff v0.1.60..upstream/main --stat       # module nào bị đụng?
 | Fix bảo mật / fix nhỏ | `git cherry-pick` ngay |
 | Feature bạn muốn | Cherry-pick + tự sửa conflict ở phần brand/config của bạn |
 | Refactor lớn / UI họ đang làm dở | **Bỏ qua** — chỉ đọc để học pattern |
-| Đổi contract `/api/v1` | Đối chiếu `backend/app/services/mika/client.py` → cập nhật client + chạy `test_e2e_phone.py` với phone thật |
+| Đổi contract `/api/v1` | Đối chiếu `mcp_server/mika_client.py` → cập nhật client + chạy `mcp_server/tests` với phone thật |
 
 ### Nguyên tắc để chi phí merge thấp
 
@@ -119,8 +119,8 @@ git diff v0.1.60..upstream/main --stat       # module nào bị đụng?
 
 ## Tham chiếu
 
-- Contract & client: `backend/app/services/mika/client.py`
-- Tool trong chat: `backend/app/services/mika/phone_tool.py`
-- Job dài: `backend/app/services/mika/tasks.py` + `backend/app/api/tasks.py`
+- Contract & client: `mcp_server/mika_client.py`
+- Tool trong chat: `mcp_server/tools.py` (`mika_control`)
+- Job dài: đã retire cùng Curb (GĐ5) — phone chạy goal qua REST `/api/v1` trực tiếp
 - Tích hợp tổng thể: `docs/ROBOT-MIKA-INTEGRATION.md`
 - Dependency backend: `dependency_graph.md`
