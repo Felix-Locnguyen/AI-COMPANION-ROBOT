@@ -1188,7 +1188,9 @@ class ConnectionHandler:
 
         # 异步初始化工具处理器
         if hasattr(self, "loop") and self.loop:
-            asyncio.run_coroutine_threadsafe(self.func_handler._initialize(), self.loop)
+            # GĐ4 patch: giữ future — chat() chờ nó đóng xong trước khi gửi tools
+            self._func_init_future = asyncio.run_coroutine_threadsafe(
+                self.func_handler._initialize(), self.loop)
 
     def change_system_prompt(self, prompt):
         self.prompt = prompt
@@ -1244,6 +1246,16 @@ class ConnectionHandler:
                 and hasattr(self, "func_handler")
                 and not force_final_answer
         ):
+            # GĐ4 patch: chờ kết nối MCP server xong trước khi đóng gói tools.
+            # _initialize chạy fire-and-forget → tools có thể thiếu mika_control/
+            # memory_* → Groq 400 tool_use_failed (mô hình gọi tool tên nằm trong
+            # prompt nhưng không có trong request.tools).
+            _fut = getattr(self, "_func_init_future", None)
+            if _fut is not None and not _fut.done():
+                try:
+                    _fut.result(timeout=10)
+                except Exception as e:
+                    self.logger.bind(tag=TAG).warning(f"chờ init tools (MCP) thất bại: {e}")
             functions = list(self.func_handler.get_functions())
             # 仅在第一层调用时注入 direct_answer 虚拟工具
             # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环

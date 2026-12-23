@@ -2,8 +2,8 @@
 
 - POST /chat/stream  : giữ nguyên hợp đồng NDJSON của frontend
                        ({type:delta}* → {type:done,data}) — parser phía client không đổi.
-- PATCH /api/conversations/*/settings : no-op có chủ đích (đổi model là tính năng
-  Curb; não xiaozhi cố định ở config) — tránh toast lỗi cho người dùng.
+- PATCH /api/conversations/*/settings : proxy sang Curb (GĐ4.5 — set_model ghi
+  users.active_model_id, gateway /v1 đọc cột này → Đổi Não tức thì).
 - Các endpoint khác  : proxy sang backend cũ (models/providers/keys) cho dropdown "Đổi Não".
 
 Mỗi conversation_id = 1 WS connection riêng → ngữ cảnh hội thoại nằm trong
@@ -186,16 +186,6 @@ async def chat_stream(request: web.Request) -> web.StreamResponse:
     return resp
 
 
-async def settings_noop(request: web.Request) -> web.Response:
-    # Đổi model Curb → không áp được cho não xiaozhi (T5.1 sẽ chốt số phận dropdown)
-    body = await request.json()
-    return _cors(
-        web.json_response(
-            {"conversation_id": request.match_info["conv"], "model_id": body.get("model_id")}
-        )
-    )
-
-
 async def proxy(request: web.Request) -> web.StreamResponse:
     url = OLD_BACKEND + request.path_qs
     data = await request.read()
@@ -237,7 +227,8 @@ def build_app() -> web.Application:
     app.router.add_post("/chat/stream", chat_stream)
     # frontend gọi /api/chat/stream — alias để catch-all proxy không nuốt route sang Curb
     app.router.add_post("/api/chat/stream", chat_stream)
-    app.router.add_patch("/api/conversations/{conv}/settings", settings_noop)
+    # GĐ4.5: PATCH settings → proxy Curb (set_model ghi users.active_model_id cho gateway /v1)
+    app.router.add_patch("/api/conversations/{conv}/settings", proxy)
     app.router.add_route("OPTIONS", "/{tail:.*}", options_preflight)
     app.router.add_route("*", "/{tail:.*}", proxy)
     app.on_startup.append(on_startup)

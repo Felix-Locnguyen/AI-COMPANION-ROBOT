@@ -6,6 +6,8 @@ tự giải thích lỗi thay vì nổ chat (T3.5).
 import json
 import logging
 import os
+import time
+from functools import wraps
 
 from mcp.server.mcpserver import MCPServer
 
@@ -15,6 +17,27 @@ from memory_store import KINDS, MemoryStoreError, add_memory, delete_memory, \
 from mika_client import MikaError, get_client, poll_seconds, wait_deadline_s
 
 logger = logging.getLogger("mcp.mika")
+
+
+def _logged(tool: str):
+    """T5.3 — log mỗi lần tool chạy: tên + args + status + duration_ms (stdout)."""
+    def deco(fn):
+        @wraps(fn)
+        async def wrapper(*args, **kwargs):
+            t0 = time.perf_counter()
+            out = await fn(*args, **kwargs)
+            ms = int((time.perf_counter() - t0) * 1000)
+            brief = repr(kwargs) if kwargs else repr(args)
+            status = ""
+            try:
+                parsed = json.loads(out)
+                status = f" status={parsed.get('status', parsed.get('count', '?'))}"
+            except (ValueError, TypeError, AttributeError):
+                pass
+            logger.info("tool %s%s %s (%dms)", tool, status, brief[:160], ms)
+            return out
+        return wrapper
+    return deco
 
 # streamable-http — xiaozhi container nối qua host.docker.internal:8020/mcp
 mcp = MCPServer("mika-control")
@@ -29,6 +52,7 @@ MIKA_CONTROL_DESCRIPTION = (
 
 
 @mcp.tool(description=MIKA_CONTROL_DESCRIPTION)
+@_logged("mika_control")
 async def mika_control(goal: str) -> str:
     """Chạy một tác vụ trên điện thoại Android qua Mika. Xem description."""
     if not (goal or "").strip():
@@ -79,9 +103,11 @@ MEMORY_SAVE_DESCRIPTION = (
 )
 
 MEMORY_LIST_DESCRIPTION = (
-    "Đọc memory đã lưu về người dùng. Dùng KHI NGƯỜI DÙNG hỏi lại sở thích/"
-    "thông tin cũ ('tôi thích gì nhỉ?') hoặc khi cần context cũ để trả lời "
-    "đúng. Trả về JSON: {ok, count, memories: [{id, kind, content}]}."
+    "Đọc memory đã lưu về người dùng. BẮT BUỘC gọi TRƯỚC khi trả lời bất kỳ "
+    "câu nào về sở thích/thói quen/thông tin cá nhân của người dùng — kể cả "
+    "hỏi gián tiếp ('tôi thích gì nhỉ?', 'bạn có nhớ mình thích gì không?'). "
+    "KHÔNG BAO GIỜ trả lời 'chưa lưu/chưa nhớ' nếu chưa gọi memory_list. "
+    "Trả về JSON: {ok, count, memories: [{id, kind, content}]}."
 )
 
 MEMORY_DELETE_DESCRIPTION = (
@@ -96,6 +122,7 @@ def _err(e: MemoryStoreError) -> str:
 
 
 @mcp.tool(description=MEMORY_SAVE_DESCRIPTION)
+@_logged("memory_save")
 async def memory_save(content: str, kind: str = "auto") -> str:
     """Lưu memory từ tin người dùng. Xem description."""
     content = (content or "").strip()
@@ -134,6 +161,7 @@ async def memory_save(content: str, kind: str = "auto") -> str:
 
 
 @mcp.tool(description=MEMORY_LIST_DESCRIPTION)
+@_logged("memory_list")
 async def memory_list(kind: str = "", limit: int = 20) -> str:
     """Liệt kê memory đã lưu. Xem description."""
     if kind and kind not in KINDS:
@@ -151,6 +179,7 @@ async def memory_list(kind: str = "", limit: int = 20) -> str:
 
 
 @mcp.tool(description=MEMORY_DELETE_DESCRIPTION)
+@_logged("memory_delete")
 async def memory_delete(memory_id: int) -> str:
     """Xóa memory theo id. Xem description."""
     try:

@@ -45,8 +45,10 @@ def get_settings(db: Session, conversation_id: int) -> SettingsOut:
 
 
 def set_model(db: Session, conversation_id: int, model_id: int) -> SettingsOut:
-    conversation = _conversation(db, conversation_id)
+    """Ghi não active TOÀN CỘC (users.active_model_id) — nguồn duy nhất cho gateway /v1.
 
+    conversation_id trong route chỉ để tương thích URL; không tra conversation nữa
+    (GĐ4.5 — web không có history per-conversation)."""
     model = db.scalar(
         select(AiModel)
         .join(AiProvider, AiModel.provider_id == AiProvider.id)
@@ -65,10 +67,9 @@ def set_model(db: Session, conversation_id: int, model_id: int) -> SettingsOut:
                                  _key_or_none(db, user, model.provider.name)):
         raise ModelUnavailableError(f"Model {model_id} không khả dụng")
 
-    result = SettingsOut(conversation_id=conversation.id, model_id=model.id)
-    conversation.settings.model_id = model.id
+    user.active_model_id = model.id
     db.commit()
-    return result
+    return SettingsOut(conversation_id=conversation_id, model_id=model.id)
 
 
 def _conversation(db: Session, conversation_id: int) -> Conversation:

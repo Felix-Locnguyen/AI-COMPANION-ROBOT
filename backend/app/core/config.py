@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     mika_tool_wait_s: float = 35.0         # tool phone_control chờ tối đa (vượt 60s lượt chat)
     mika_startup_probe: bool = True        # probe Mika lúc boot (test tắt)
 
+    # GĐ4.5 — gateway OpenAI (/v1/chat/completions): xiaozhi gọi bằng Bearer token này
+    xiaozhi_gateway_token: str = ""        # fail-closed: rỗng → mọi request 403
+
     # Memory dài hạn (WP-08, G3: rules mặc định — miễn phí, test được; "off" để tắt)
     memory_extractor: str = "rules"        # rules | off  (llm: giữ chỗ phase sau)
     memory_max_items: int = 10             # số memory nhét vào prompt
