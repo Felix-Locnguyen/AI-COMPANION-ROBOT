@@ -1,17 +1,26 @@
 // Smoke test headless (Chromium) — chạy: npm run test:smoke
-// Backend + Vite do playwright.config.js tự khởi động (port 8002/5175, DB test).
+// Chỉ Vite :5175 do playwright.config.js tự khởi động; backend = bridge :8010
+// (đã chạy sẵn — skip cả file nếu bridge/:Curb chưa lên). GĐ5 T5.6: bỏ mic/voice/chips.
 const { test, expect } = require('@playwright/test');
 
+const BRIDGE = 'http://localhost:8010';
+
 test.describe('Cube-Bot frontend smoke', () => {
+  test.beforeAll(async () => {
+    // Golden path cần bridge :8010 + Curb :8001 — chưa lên thì skip, không fail.
+    const up = await fetch(`${BRIDGE}/api/health`)
+      .then((r) => r.ok)
+      .catch(() => false);
+    test.skip(!up, 'bridge :8010 (hoặc Curb :8001) chưa chạy');
+  });
+
   test('trang load đủ control chat', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveTitle(/Robot Đồng hành/);
     await expect(page.locator('#chat-input')).toBeVisible();
     await expect(page.locator('#btn-brain')).toBeVisible();
     await expect(page.locator('#btn-action')).toBeVisible();
-    await expect(page.locator('#btn-mic')).toBeVisible();
     await expect(page.locator('#btn-think')).toBeVisible();
-    await expect(page.locator('#voice-state-text')).toHaveText('Ready');
   });
 
   test('dropdown Đổi Não nạp từ GET /providers + GET /models', async ({ page }) => {
@@ -33,8 +42,8 @@ test.describe('Cube-Bot frontend smoke', () => {
     await row.locator('[data-save]').click();
     await expect(row.locator('[data-status]')).toContainText('••••3456', { timeout: 15_000 });
 
-    // Dọn key trong test DB (UI không còn nút Xóa — modal đã gỡ) để lần chạy sau sạch
-    await page.request.delete('http://localhost:8002/api/providers/openai/key');
+    // Dọn key (qua bridge → Curb) để lần chạy sau sạch
+    await page.request.delete(`${BRIDGE}/api/providers/openai/key`);
   });
 
   test('key không hợp lệ → lỗi 422 hiện bằng toast', async ({ page }) => {
@@ -46,7 +55,7 @@ test.describe('Cube-Bot frontend smoke', () => {
     await expect(page.locator('#toast-container')).toContainText('quá ngắn', { timeout: 15_000 });
   });
 
-  test('gửi tin → trả lời + chip nguồn + đổi model có hiệu lực', async ({ page }) => {
+  test('gửi tin → trả lời qua bridge + đổi model có hiệu lực', async ({ page }) => {
     await page.goto('/');
     await page.click('#btn-brain');
     // Chọn Qwen/Ollama (pending — chưa có phiên) → PATCH sau reply đầu
@@ -63,8 +72,6 @@ test.describe('Cube-Bot frontend smoke', () => {
 
     const lastMsg = page.locator('#chat-messages > div').last();
     await expect(lastMsg).toContainText('AI Cube', { timeout: 240_000 });
-    // Chip nguồn: AI THẬT (Ollama sống) hoặc MÔ PHỎNG (fallback) — cả hai đều đạt
-    await expect(lastMsg.locator('[data-source-chip]')).toHaveText(/AI THẬT|MÔ PHỎNG/);
 
     const patch = await patchPromise;
     expect(patch.postDataJSON().model_id).toBeGreaterThan(0);
@@ -96,17 +103,5 @@ test.describe('Cube-Bot frontend smoke', () => {
     expect(body).not.toHaveProperty('attachment');
     expect(body).not.toHaveProperty('file');
     await expect(page.locator('#attachment-preview')).toBeHidden();
-  });
-
-  test('voice mode: nút rỗng mở modal · ✕ đóng lại', async ({ page }) => {
-    await page.goto('/');
-    // Input rỗng → nút hành động là Voice Mode
-    await page.click('#btn-action');
-    await expect(page.locator('#voice-live-modal')).toBeVisible();
-    await expect(page.locator('#voice-orb')).toBeVisible();
-    await expect(page.locator('#voice-type-input')).toBeVisible();
-
-    await page.click('#btn-voice-close');
-    await expect(page.locator('#voice-live-modal')).toBeHidden();
   });
 });

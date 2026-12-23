@@ -1,5 +1,5 @@
 """AI Cube Pha 2 — web tools: SearXNG mocked (kết quả / down), SSRF guard,
-đăng ký tool vào chat + sources/openUrl về UI. Không gọi mạng thật ở đây."""
+web_search/fetch_page thuần. Không gọi mạng thật ở đây."""
 import json
 
 import pytest
@@ -204,78 +204,3 @@ def test_parse_open_url_sai_schema_bi_bo():
         raw = json.dumps({"reply": "x", "postExpression": "idle", "openUrl": bad})
         _, _, open_url = parse_ai_reply(raw)
         assert open_url is None
-
-
-# ---------- đăng ký tool vào chat (tích hợp với fake provider) ----------
-
-class _ToolFakeProvider(AIProvider):
-    """Fake model: gọi web_search như model thật rồi trả reply + openUrl."""
-    last_kwargs = None
-
-    async def generate(self, model, system_prompt, history, temperature,
-                       tools=None, execute_tool=None):
-        type(self).last_kwargs = {
-            "system_prompt": system_prompt, "tools": tools,
-            "execute_tool": execute_tool,
-        }
-        await execute_tool("web_search", {"query": "tin tức", "max_results": 5})
-        return AIResult(reply="Tin mới nhất từ các nguồn.", post_expression="happy",
-                        open_url="https://www.youtube.com/")
-
-
-@pytest.mark.asyncio
-async def test_chat_truyen_tools_sources_va_openurl(client, monkeypatch, patch_client):
-    patch_client(response=_FakeResponse(json_data=SEARCH_JSON))
-    monkeypatch.setattr(
-        "app.services.providers.factory.get_provider",
-        lambda name, api_key=None: _ToolFakeProvider(),
-    )
-
-    res = client.post("/api/chat", json={
-        "conversation_id": None, "message": "Tin tức thời tiết hôm nay?",
-    })
-    assert res.status_code == 200
-    data = res.json()
-
-    # Sources từ tool log → UI hiển thị link
-    urls = [s["url"] for s in data["sources"]]
-    assert urls == ["https://example.com/weather", "https://example.com/map",
-                    "https://example.com/extra"]
-
-    # Nút Mở từ openUrl của model — KHÔNG tự mở ở backend
-    assert data["openUrl"] == "https://www.youtube.com/"
-
-    # System prompt có hướng dẫn tìm kiếm + thời điểm hiện tại (§2/§4)
-    kw = _ToolFakeProvider.last_kwargs
-    assert "web_search" in kw["system_prompt"]
-    assert "Thời điểm hiện tại:" in kw["system_prompt"]
-    assert "KHÔNG bịa thông tin" in kw["system_prompt"]
-
-    # Tools truyền xuống provider đúng schema (phone_control chỉ có khi đã cấu hình Mika)
-    names = {t["function"]["name"] for t in kw["tools"]}
-    assert {"web_search", "fetch_page"} <= names
-    from app.core.config import get_settings
-    s = get_settings()
-    expect_phone = s.mika_enabled and s.mika_base_url and s.mika_token
-    assert ("phone_control" in names) == bool(expect_phone)
-    assert kw["execute_tool"] is not None
-
-
-def test_chat_khong_web_khi_fallback(client, monkeypatch):
-    """Provider lỗi → fallback: sources rỗng, openUrl null (không nổ)."""
-    from app.services.providers.base import ProviderError as PE
-    monkeypatch.setattr(
-        "app.services.providers.factory.get_provider",
-        lambda name, api_key=None: _ErrProvider(),
-    )
-    res = client.post("/api/chat", json={"conversation_id": None, "message": "hi"})
-    assert res.status_code == 200
-    data = res.json()
-    assert data["source"] == "fallback"
-    assert data["sources"] == []
-    assert data["openUrl"] is None
-
-
-class _ErrProvider(AIProvider):
-    async def generate(self, *args, **kwargs):
-        raise ProviderError("boom", retryable=False)

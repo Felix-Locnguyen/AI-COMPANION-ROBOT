@@ -1,9 +1,8 @@
-"""Pha 7 — API key mã hóa: encrypt roundtrip, CRUD + mask, 422/404, lỗi giải mã.
-Pha 8 — chat đọc key từ DB, lỗi giải mã → fallback."""
+"""Pha 7 — API key mã hóa: encrypt roundtrip, CRUD + mask, 422/404, lỗi giải mã."""
 from sqlalchemy import select
 
 from app.core import crypto
-from app.models import AiModel, AiProvider, UserApiKey, UsageLog
+from app.models import AiModel, AiProvider, UserApiKey
 
 
 def test_encrypt_roundtrip():
@@ -95,43 +94,3 @@ def test_provider_la_404(client):
     assert client.put("/api/providers/xyz/key",
                       json={"api_key": "sk-valid-key-123"}).status_code == 404
     assert client.delete("/api/providers/xyz/key").status_code == 404
-
-
-# ---------- Pha 8: chat dùng key từ DB ----------
-
-def test_chat_lay_key_tu_db(client, fake_ai, db):
-    """Lưu key Gemini → chọn được model gemini → chat truyền key DB vào provider."""
-    res = client.put("/api/providers/gemini/key", json={"api_key": "sk-db-key-9999"})
-    assert res.status_code == 200
-
-    gemini = db.scalar(select(AiModel).join(AiProvider)
-                       .where(AiProvider.name == "gemini"))
-
-    conv = client.post("/api/chat", json={"message": "hi"}).json()["conversation_id"]
-    # Trước Pha 8: 400 (chỉ check .env). Giờ: key DB → chọn được
-    res = client.patch(f"/api/conversations/{conv}/settings",
-                       json={"model_id": gemini.id})
-    assert res.status_code == 200
-
-    client.post("/api/chat", json={"conversation_id": conv, "message": "hỏi nữa"})
-    assert fake_ai.last_provider_name == "gemini"
-    assert fake_ai.last_api_key == "sk-db-key-9999"   # đã decrypt từ DB, không phải .env
-
-
-def test_key_bi_hoai_chat_van_chay_fallback(client, fake_ai, db):
-    """encrypted_key hỏng (sai ENCRYPTION_KEY) → chat vẫn 200 bằng fallback."""
-    from app.core.config import get_settings
-    # Làm hỏng key của ĐÚNG provider mặc định (không hardcode — default đổi theo .env)
-    default_provider = get_settings().default_provider
-    client.put(f"/api/providers/{default_provider}/key",
-               json={"api_key": "sk-broken-0001"})
-    row = db.scalar(select(UserApiKey))
-    row.encrypted_key = b"not-a-fernet-token"
-    db.commit()
-
-    res = client.post("/api/chat", json={"message": "xin chào"})
-    assert res.status_code == 200
-    assert res.json()["source"] == "fallback"
-    log = db.scalar(select(UsageLog))
-    assert log.status == "error"
-    assert "Giải mã" in log.error_message           # thấy rõ nguyên nhân trong log

@@ -47,22 +47,6 @@ def client(db, test_engine, monkeypatch):
     def override_get_db():
         yield db
     app.dependency_overrides[get_db] = override_get_db
-    # Endpoint /api/chat/stream tự mở SessionLocal (FastAPI đóng Depends get_db
-    # TRƯỚC khi body stream được gửi) → trỏ sessionmaker của endpoint về test DB.
-    from app.api import chat as chat_api
-    monkeypatch.setattr(
-        chat_api, "SessionLocal",
-        sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False),
-    )
-    # Tắt job worker trong test (WP-05) — test gọi run_once() trực tiếp,
-    # không muốn vòng lặp claim tranh job trong lúc assert.
-    from app.core.config import get_settings as _gs
-    monkeypatch.setattr(_gs(), "jobs_worker_enabled", False)
-    # Tắt trigger scheduler trong test (WP-09) — test gọi tick() trực tiếp.
-    monkeypatch.setattr(_gs(), "trigger_scheduler_enabled", False)
-    # Tắt probe Mika lúc boot (WP-07) — TestClient tạo per-test, probe phone
-    # thật sẽ làm chậm/treo suite.
-    monkeypatch.setattr(_gs(), "mika_startup_probe", False)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
