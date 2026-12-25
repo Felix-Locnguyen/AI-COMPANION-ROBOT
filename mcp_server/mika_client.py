@@ -8,6 +8,7 @@ Auth: Authorization: Bearer <McpSettings token>.
 """
 import asyncio
 import os
+import time
 
 import httpx
 
@@ -60,19 +61,25 @@ class MikaClient:
             {"timeout_s": timeout_s}, timeout=float(timeout_s) + 10,
         )
 
+    async def conversation(self, conv_id: str) -> dict:
+        """Đầu ra hội thoại Mika: {turns: [{user_text, outcome, ...}]}."""
+        return await self._req("GET", f"/api/v1/conversations/{conv_id}")
+
     async def wait_until_done(self, task_id: str, deadline_s: float,
                               poll_s: float) -> dict:
         """Poll đến khi terminal hoặc quá deadline → MikaError nếu hết giờ."""
-        waited = 0.0
-        while waited < deadline_s:
+        deadline = time.monotonic() + deadline_s
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             try:
-                data = await self.wait(task_id, timeout_s=min(10, int(deadline_s - waited)))
+                data = await self.wait(task_id, timeout_s=max(1, min(10, int(remaining))))
             except MikaError:
                 data = await self.task(task_id)  # /wait lỗi → GET trực tiếp
             status = str(data.get("status") or "")
             if status in TERMINAL_STATUSES:
                 return data
-            waited += poll_s + 1
             await asyncio.sleep(poll_s)
         raise MikaError(f"Task {task_id} chưa xong sau {deadline_s:g}s")
 
@@ -87,7 +94,8 @@ def get_client() -> MikaClient | None:
 
 
 def wait_deadline_s() -> float:
-    return float(os.getenv("MIKA_WAIT_S", "35"))
+    # GĐ8 P2: Mika chạy thao tác thật trên phone (đo được ~56s) — user chấp nhận chờ
+    return float(os.getenv("MIKA_WAIT_S", "120"))
 
 
 def poll_seconds() -> float:

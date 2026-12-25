@@ -33,6 +33,12 @@ services:
       - ./patches/connection.py:/opt/xiaozhi-esp32-server/core/connection.py
       # patch: must-call list thêm mika_control (GĐ3 — model từ chối gọi tool điện thoại)
       - ./patches/agent-base-prompt.txt:/opt/xiaozhi-esp32-server/agent-base-prompt.txt
+      # patch: provider searxng local — không cần API key (GĐ6 Plan A)
+      - ./patches/web_search.py:/opt/xiaozhi-esp32-server/plugins_func/functions/web_search.py
+      # patch: fail-fast TTS — 1 lần lỗi bỏ retry (GĐ7, image base.py 761 dòng md5 cc8a65af)
+      - ./patches/tts_base.py:/opt/xiaozhi-esp32-server/core/providers/tts/base.py
+      # patch: EdgeTTS timeout/retry thấp — fail-fast thật, không kéo 11s/câu (GĐ8 P1a)
+      - ./patches/edge_tts.py:/opt/xiaozhi-esp32-server/core/providers/tts/edge.py
 
   # Bridge NDJSON chat (frontend) → WS text-inject (xiaozhi) + proxy backend cũ
   bridge:
@@ -47,6 +53,8 @@ services:
       - XIAOZHI_WS_URL=ws://xiaozhi-esp32-server:8000/xiaozhi/v1/
       - OLD_BACKEND_URL=http://host.docker.internal:8001
       - BRIDGE_PORT=8010
+      # GĐ9: TTS local ở host (tts_server :8021) — stream từng câu
+      - TTS_URL=http://host.docker.internal:8021/tts
     ports:
       - "8010:8010"
     volumes:

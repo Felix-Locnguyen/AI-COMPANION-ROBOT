@@ -12,5 +12,5 @@ class SettingsUpdate(BaseModel):
 
 
 class SettingsOut(BaseModel):
-    conversation_id: int
+    conversation_id: int | str   # web bridge gửi hex — chỉ tương thích URL
     model_id: int

@@ -83,6 +83,18 @@ def seed_all(db: Session) -> None:
         if exists is None:
             db.add(AiModel(provider_id=provider.id, name=model_name, type="chat"))
 
+    # 5. Não mặc định cho default user — CHỈ khi chưa đặt (idempotent, không đè dropdown)
+    user = db.scalar(select(User).where(User.email == DEFAULT_USER_EMAIL))
+    if user is not None and user.active_model_id is None:
+        provider = db.scalar(select(AiProvider).where(AiProvider.name == settings.default_provider))
+        model = None
+        if provider is not None:
+            model = db.scalar(select(AiModel).where(
+                AiModel.provider_id == provider.id,
+                AiModel.name == settings.default_model))
+        if model is not None:
+            user.active_model_id = model.id
+
     db.commit()
 
 

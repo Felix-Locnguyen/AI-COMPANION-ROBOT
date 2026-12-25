@@ -19,10 +19,11 @@ export async function sendChatMessage(message, conversationId, inputSource = 'te
 
 /** Gửi tin + nhận stream NDJSON (S4): onDelta(text) theo từng phần rồi
  *  resolve với data ChatResponse khi nhận event done.
+ *  onAudio(b64, mime) — GĐ9: gọi nhiều lần cho từng audio_chunk (mỗi câu).
  *  Lỗi HTTP trước stream (422/404) → ném Error(detail); mất kết nối giữa
  *  chừng (không có done) → ném Error. */
 export async function sendChatMessageStream(
-  message, conversationId, inputSource = 'text', onDelta = null,
+  message, conversationId, inputSource = 'text', onDelta = null, onAudio = null,
 ) {
   const res = await fetch(`${API_BASE}/api/chat/stream`, {
     method: 'POST',
@@ -54,6 +55,10 @@ export async function sendChatMessageStream(
     const event = JSON.parse(trimmed);
     if (event.type === 'delta' && typeof event.text === 'string') {
       if (onDelta) onDelta(event.text);
+    } else if ((event.type === 'audio' || event.type === 'audio_chunk')
+               && typeof event.data === 'string') {
+      // GĐ9: audio_chunk theo từng câu — chatController xếp hàng phát ngay khi tới
+      if (onAudio) onAudio(event.data, event.mime || 'audio/mpeg');
     } else if (event.type === 'done') {
       doneData = event.data;
     }

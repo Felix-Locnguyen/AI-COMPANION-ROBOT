@@ -72,7 +72,7 @@ AI_TIMEOUT_SECONDS=30
 
 ### Điều khiển điện thoại Mika (tùy chọn)
 
-Tool `mika_control` đi qua **MCP server** (`mcp_server/`, mục 5) — backend không còn API `/api/mika` (GĐ5). Cần `MIKA_BASE_URL` + `MIKA_TOKEN` trong `backend/.env` (mcp_server source env này) và phone chạy app [Mika](https://github.com/wangzan101/Mika) cùng Wi-Fi.
+Tool `mika_control` đi qua **MCP server** (`mcp_server/`, mục 4) — backend không còn API `/api/mika` (GĐ5). Cần `MIKA_BASE_URL` + `MIKA_TOKEN` trong `backend/.env` (mcp_server source env này) và phone chạy app [Mika](https://github.com/wangzan101/Mika) cùng Wi-Fi.
 
 - Phone cần: màn hình sáng (timeout ≥10 phút) + Mika foreground + **Connect through Wi-Fi** bật. Đổi IP (DHCP) → sửa `MIKA_BASE_URL`.
 - Bật màn hình: trên phone (Settings → Remote access) hoặc nhờ chat `Bật màn hình điện thoại` (tool hỗ trợ action `wake`/`state`). Wake chỉ gửi lệnh bật màn hình — không vượt màn hình khóa, không nhập PIN.
@@ -118,51 +118,46 @@ python -m app.db.seed
 
 Lệnh seed tạo người dùng mặc định, provider và model mặc định. Chạy lại seed nhiều lần vẫn an toàn.
 
-## 4. Khởi chạy backend
-
-Mở Terminal thứ nhất. Dùng **đường dẫn venv tuyệt đối** — không cần `source .venv/bin/activate`, tránh lỗi `No module named uvicorn` khi shell chưa kích hoạt venv:
+## 4. Khởi chạy toàn bộ dự án (1 lệnh)
 
 ```bash
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/backend
-CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' \
-  /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT
+./start.sh
 ```
 
-- `--port 8001` — **cổng 8000 là WebSocket của xiaozhi server (Docker)**. Dùng 8000 cho backend sẽ conflict → container xiaozhi không khởi động được (`failed to bind host port0.0.0.0:8000`).
-- `--host 0.0.0.0` — **bắt buộc cho dropdown "Đổi Não"**: bridge chạy trong Docker nối về host qua `host.docker.internal` (172.17.0.1); bind `127.0.0.1` sẽ bị *Connection refused* → frontend báo *Không tải được danh sách nhà cung cấp*. ⚠️ `0.0.0.0` mở backend ra cả LAN (backend không có login) — chỉ dùng trên mạng tin cậy.
-- `--reload` tự khởi động lại backend khi mã nguồn thay đổi. Nếu frontend chạy cổng khác `5173`, hãy thay địa chỉ trong `CORS_ORIGINS` cho khớp, ví dụ cổng `5175`:
+Script tự chạy theo đúng thứ tự (đã test 2026-12-24):
+
+| # | Thành phần | Cổng | Script làm gì |
+|---|---|---|---|
+| 1 | Docker: xiaozhi + bridge + SearXNG + Postgres | 8000/8003, 8010, 8888, 5433 | `docker compose up -d` + `docker start` (cái nào đã chạy thì bỏ qua) |
+| 2 | Backend (gateway `/v1` + dropdown Đổi Não) | 8001 | uvicorn `0.0.0.0`, log `logs/backend.log` |
+| 3 | MCP server (`mika_control` + `memory_*`) | 8020 | `uv run python tools.py` — **phải trước tin nhắn chat đầu** |
+| 4 | Frontend (Vite) | 5173 | `npm run dev`, log `logs/frontend.log` |
+| 5 | Check Mika (app trên phone) | 8765 | chỉ ping — **bật app Mika trên phone thủ công** |
+
+Mở **http://localhost:5173** là dùng được. Log mọi service nằm ở `logs/`.
+
+- **Idempotent:** cổng nào đang lắng nghe rồi thì bỏ qua → chạy lại bao nhiêu lần cũng an toàn.
+- **Thứ tự quan trọng:** backend (gateway `/v1`) và MCP phải sống trước chat đầu tiên (không thì Groq `tool_use_failed`) — script đã sắp đúng.
+- **Mika:** script chỉ cảnh báo online/offline. Phone đổi IP DHCP → sửa `MIKA_BASE_URL` ở **2 chỗ** (`backend/.env` + `agent/mika-connection.env`) rồi `kill $(cat logs/mcp.pid) && ./start.sh`.
+- Không dùng cổng 8000 cho backend (trùng WebSocket xiaozhi) · `--host 0.0.0.0` bắt buộc cho dropdown Đổi Não (bridge trong container nối qua `host.docker.internal`).
+- Chi tiết: `docs/XIAOZHI-SETUP.md` §11–12 · `docs/XIAOZHI-API-NOTES.md` §5/§8.
+
+### Chạy tay từng terminal (nếu muốn debug)
 
 ```bash
-CORS_ORIGINS='http://localhost:5175,http://127.0.0.1:5175' \
-  /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
-```
+# Terminal 1 — Backend :8001
+cd backend && CORS_ORIGINS='http://localhost:5173,http://127.0.0.1:5173' \
+  ../.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8001
 
-*(Cách khác: `source .venv/bin/activate` từ thư mục gốc rồi chạy trong CÙNG terminal — `echo $VIRTUAL_ENV` phải trỏ vào `.venv` nếu activation thành công.)*
+# Terminal 2 — MCP :8020 (cần TRƯỚC tin nhắn chat đầu tiên)
+cd mcp_server && set -a && . ../backend/.env && set +a && uv run python tools.py
 
-Backend sau GĐ5 chỉ còn **gateway `/v1` + dropdown Đổi Não** (models/providers/key) — không probe SearXNG/Mika lúc boot nữa.
+# Terminal 3 — Frontend :5173
+cd frontend && npm run dev -- --host 127.0.0.1
 
-Địa chỉ kiểm tra:
-
-- API: `http://127.0.0.1:8001`
-- Swagger UI: `http://127.0.0.1:8001/docs`
-- Provider: `http://127.0.0.1:8001/api/providers`
-- Gateway: `POST http://127.0.0.1:8001/v1/chat/completions` (cần header `Authorization: Bearer $XIAOZHI_GATEWAY_TOKEN`)
-
-## 5. Khởi chạy não xiaozhi + MCP server
-
-Chat trên web đi qua **bridge** (`:8010`) → WebSocket **xiaozhi server** (Docker). Chạy 2 lệnh sau, mỗi lệnh một terminal:
-
-```bash
-# Terminal A — MCP server (chạy nền, giữ mở): tools mika_control + memory_*
-# cần TRƯỚC tin nhắn chat đầu tiên — xiaozhi init MCP lúc WS hello
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/mcp_server
-set -a && . ../backend/.env && set +a && uv run python tools.py    # streamable-http :8020/mcp
-```
-
-```bash
-# Terminal B — xiaozhi server + bridge (Docker, -d chạy nền)
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/deploy/xiaozhi-server
-docker compose up -d
+# Docker (nếu chưa lên) — xiaozhi + bridge
+docker compose -f deploy/xiaozhi-server/docker-compose.yml up -d
 ```
 
 Kiểm tra nhanh:
@@ -174,11 +169,7 @@ curl -s -X POST localhost:8010/api/chat/stream -H 'Content-Type: application/jso
 docker logs xiaozhi-esp32-server | grep 可用工具   # danh sách tool MCP thấy được
 ```
 
-- **Thứ tự quan trọng:** MCP server phải chạy trước tin nhắn chat đầu tiên (không thì tool bị thiếu trong request → lỗi Groq `tool_use_failed`).
-- Backend Curb (mục 4) **bắt buộc** cho chat LLM (xiaozhi gọi gateway `/v1` qua `CurbLLM`) + dropdown Đổi Não — tắt backend thì chat trả lỗi LLM.
-- Chi tiết: `docs/XIAOZHI-SETUP.md` §11–12 · `docs/XIAOZHI-API-NOTES.md` §5/§8.
-
-## 6. Khởi chạy Ollama
+## 5. Khởi chạy Ollama
 
 Nếu dùng provider local mặc định:
 
@@ -193,34 +184,7 @@ Chạy Ollama trong terminal riêng. Kiểm tra:
 curl http://localhost:11434/api/tags
 ```
 
-## 7. Khởi chạy frontend
-
-Mở Terminal thứ hai, từ thư mục gốc:
-
-```bash
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/frontend
-npm install
-npm run dev -- --host 127.0.0.1
-```
-
-Frontend mặc định tại:
-
-- `http://localhost:5173`
-- `http://127.0.0.1:5173`
-
-- Chat yêu cầu **bridge `:8010` + xiaozhi + backend Curb (mục 4)** đã chạy — `VITE_API_BASE=http://localhost:8010` đã trỏ sẵn trong `frontend/.env.development`.
-- Dropdown "Đổi Não" đi qua bridge → backend Curb (`0.0.0.0:8001`).
-
-Chạy ở port tùy chỉnh:
-
-```bash
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/frontend
-npm run dev -- --host 127.0.0.1 --port 5175
-```
-
-Khi dùng port `5175`, backend phải được khởi động với `CORS_ORIGINS` tương ứng như mục 4.
-
-## 8. Chạy kiểm thử
+## 6. Chạy kiểm thử
 
 Backend:
 
@@ -247,20 +211,10 @@ npm run test:smoke
 
 ## Dừng dự án
 
-Nhấn `Ctrl+C` trong terminal backend, MCP server và frontend.
-
-Dừng xiaozhi + bridge (Docker):
-
 ```bash
-cd /home/loc-nguyen/PROJECT/AI/AI-COMPANION-ROBOT/deploy/xiaozhi-server
-docker compose stop
+./stop.sh        # dừng backend + MCP + frontend + xiaozhi/bridge (Docker)
 ```
 
-Linux/macOS, nếu cần đóng process theo port:
+Muốn tắt nốt SearXNG/Postgres: `docker stop searxng ai-companion-postgres`.
 
-```bash
-kill $(lsof -tiTCP:8001 -sTCP:LISTEN)
-kill $(lsof -tiTCP:5173 -sTCP:LISTEN)
-```
-
-Thay `5173` bằng port frontend thực tế nếu dùng port khác.
+Log của mọi service nằm ở `logs/` (`backend.log`, `mcp.log`, `frontend.log`).

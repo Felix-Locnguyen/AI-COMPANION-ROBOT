@@ -1,7 +1,6 @@
 """Bridge: frontend NDJSON chat API → xiaozhi WS text-inject (listen/detect).
 
-- POST /chat/stream  : giữ nguyên hợp đồng NDJSON của frontend
-                       ({type:delta}* → {type:done,data}) — parser phía client không đổi.
+- POST /chat/stream  : hợp đồng NDJSON ({type:delta}* + {type:audio_chunk}* → {type:done,data})
 - PATCH /api/conversations/*/settings : proxy sang Curb (GĐ4.5 — set_model ghi
   users.active_model_id, gateway /v1 đọc cột này → Đổi Não tức thì).
 - Các endpoint khác  : proxy sang backend cũ (models/providers/keys) cho dropdown "Đổi Não".
@@ -11,9 +10,11 @@ ConnectionHandler của xiaozhi (giống thiết bị thật).
 shortcut: không GC worker (một người dùng, vài session) — thêm nếu đa người dùng.
 """
 import asyncio
+import base64
 import json
 import logging
 import os
+import re
 import time
 import uuid
 
@@ -26,6 +27,9 @@ WS_URL = os.environ.get("XIAOZHI_WS_URL", "ws://127.0.0.1:8000/xiaozhi/v1/")
 OLD_BACKEND = os.environ.get("OLD_BACKEND_URL", "http://127.0.0.1:8001").rstrip("/")
 PORT = int(os.environ.get("BRIDGE_PORT", "8010"))
 TURN_TIMEOUT = float(os.environ.get("TURN_TIMEOUT", "90"))
+# GĐ9: TTS local (tts_server) — bridge tự tách câu từ llm_delta, stream audio_chunk
+TTS_URL = os.environ.get("TTS_URL", "http://host.docker.internal:8021/tts")
+TTS_TIMEOUT = float(os.environ.get("TTS_TIMEOUT", "15"))
 FALLBACK_REPLY = "Xin lỗi, mình gặp chút trục trặc — thử lại giúp mình nhé."
 
 HELLO = {
@@ -49,6 +53,105 @@ def _cors(resp):
     return resp
 
 
+_URL_RE = re.compile(r"https?://\S+|www\.\S+")
+_MD_RE = re.compile(r"[*_`#>]+")
+
+
+def _clean_for_speech(text: str) -> str:
+    """Bỏ markdown/URL/ký hiệu lạ trước khi đưa vào TTS (giữ dấu câu + tiếng Việt)."""
+    text = _URL_RE.sub(" ", text)
+    text = _MD_RE.sub("", text)
+    text = re.sub(r"[^\w\s.,;:!?…%'\"()\-]", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class SentenceSplitter:
+    """Tách text stream thành câu đọc được: câu đầu tách sớm ở dấu phẩy,
+    câu sau tách ở dấu kết câu; số thập phân 131,5 / 999.9 không bị cắt."""
+
+    _END = ".!?…\n"
+    _SOFT = ",;:!?…\n."
+
+    def __init__(self):
+        self.buf = ""
+        self.first = True
+
+    def push(self, piece: str) -> list[str]:
+        self.buf += piece
+        out = []
+        while True:
+            idx = self._boundary()
+            if idx is None:
+                break
+            chunk, self.buf = self.buf[:idx].strip(), self.buf[idx:]
+            self.first = False
+            if chunk:
+                out.append(chunk)
+        return out
+
+    def flush(self) -> list[str]:
+        rest, self.buf = self.buf.strip(), ""
+        self.first = False
+        return [rest] if rest else []
+
+    def _boundary(self) -> int | None:
+        b = self.buf
+        min_len = 12 if self.first else 20
+        if len(b) < min_len:
+            return None
+        marks = self._SOFT if self.first else self._END
+        for i in range(min_len - 1, len(b)):
+            ch = b[i]
+            if ch not in marks:
+                continue
+            if ch in ",." and i > 0 and i + 1 < len(b) and b[i - 1].isdigit() and b[i + 1].isdigit():
+                continue
+            if ch in self._END and ch != "\n" and i + 1 < len(b) and not b[i + 1].isspace():
+                continue
+            return i + 1
+        if len(b) > 220:  # shortcut: câu quá dài cắt tại khoảng trắng gần 220 ký tự
+            cut = b.rfind(" ", 0, 220)
+            return cut if cut > 40 else 220
+        return None
+
+
+async def _wav_to_mp3(wav: bytes) -> bytes | None:
+    """WAV (Piper 22.05k mono) → MP3 48kbps 24k mono qua ffmpeg (nhẹ để stream)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-f", "wav", "-i", "pipe:0",
+            "-f", "mp3", "-b:a", "48k", "-ar", "24000", "-ac", "1", "pipe:1",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await proc.communicate(wav)
+        if proc.returncode != 0:
+            log.warning("ffmpeg mp3 fail rc=%s: %s", proc.returncode, err[:200])
+            return None
+        return out or None
+    except Exception:
+        log.exception("ffmpeg mp3 lỗi — fallback WAV")
+        return None
+
+
+async def _tts_synth(sentence: str) -> bytes | None:
+    """Gọi tts_server local; retry 1 lần để không mất câu ('phải nói hết')."""
+    for attempt in (1, 2):
+        try:
+            async with _session.post(TTS_URL, json={"text": sentence}, timeout=TTS_TIMEOUT) as r:
+                if r.status == 200:
+                    return await r.read()
+                log.warning("TTS HTTP %s câu %r: %s", r.status, sentence[:40], (await r.text())[:120])
+        except Exception as e:
+            log.warning("TTS lỗi lần %s: %s", attempt, e)
+        if attempt == 1:
+            await asyncio.sleep(0.15)
+    log.error("TTS thất bại, bỏ câu: %r", sentence[:80])
+    return None
+
+
 class Worker:
     """Một kết nối WS xiaozhi cho 1 conversation — serialize từng lượt chat."""
 
@@ -69,46 +172,90 @@ class Worker:
         if msg.type != WSMsgType.TEXT or json.loads(msg.data).get("type") != "hello":
             raise RuntimeError(f"hello handshake thất bại: {msg.type}")
 
-    async def run_turn(self, text: str, on_delta):
-        """Gửi text → trả (reply, emotion). on_delta(sentence_text) — có thể async."""
+    async def run_turn(self, text: str, on_delta, on_chunk):
+        """Gửi text → (reply, emotion). on_delta(piece), on_chunk(b64, mime) — async."""
         async with self.lock:
             await self._ensure_connected()
+            t_stt = t_delta = t_audio = None
             await self.ws.send_json(
                 {"type": "listen", "state": "detect", "mode": "manual", "text": text}
             )
-            parts, emotion, reply = [], "idle", None
+            parts, emotion = [], "idle"
+            splitter = SentenceSplitter()
+            tts_q: asyncio.Queue[str | None] = asyncio.Queue()
+            chunks = 0
+
+            async def tts_worker():
+                nonlocal chunks, t_audio
+                while True:
+                    sentence = await tts_q.get()
+                    if sentence is None:
+                        return
+                    cleaned = _clean_for_speech(sentence)
+                    if not re.search(r"\w", cleaned):
+                        continue
+                    wav = await _tts_synth(cleaned)
+                    if not wav:
+                        continue
+                    mp3 = await _wav_to_mp3(wav)
+                    data = mp3 or wav
+                    mime = "audio/mpeg" if mp3 else "audio/wav"
+                    if t_audio is None:
+                        t_audio = time.monotonic()
+                    chunks += 1
+                    await on_chunk(base64.b64encode(data).decode(), mime)
+
+            tts_task = asyncio.create_task(tts_worker())
+            llm_done = False
             deadline = time.monotonic() + TURN_TIMEOUT
-            while time.monotonic() < deadline:
-                remaining = max(0.1, deadline - time.monotonic())
-                try:
-                    msg = await asyncio.wait_for(self.ws.receive(), timeout=remaining)
-                except asyncio.TimeoutError:
-                    break
-                if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
-                    self.ws = None  # server đóng (idle end_prompt) → lần sau nối lại
-                    break
-                if msg.type != WSMsgType.TEXT:
-                    continue  # frame âm thanh nhịp — web không phát
-                try:
-                    d = json.loads(msg.data)
-                except ValueError:
-                    continue
-                t = d.get("type")
-                if t == "tts":
-                    state, tx = d.get("state"), d.get("text")
-                    if state == "stop":
-                        reply = " ".join(parts)
+            try:
+                while not llm_done:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:  # shortcut: lượt quá TURN_TIMEOUT → chốt text đã có
                         break
-                    if tx:
-                        parts.append(tx)
-                        result = on_delta(tx)
-                        if asyncio.iscoroutine(result):
-                            await result
-                elif t == "llm" and d.get("emotion"):
-                    emotion = d["emotion"]
-                # stt = echo tin mình vừa gửi → bỏ qua
-            if reply is None:
-                reply = " ".join(parts) if parts else FALLBACK_REPLY
+                    try:
+                        msg = await asyncio.wait_for(self.ws.receive(), timeout=remaining)
+                    except asyncio.TimeoutError:
+                        break
+                    if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
+                        self.ws = None  # server đóng (idle end_prompt) → lần sau nối lại
+                        break
+                    if msg.type != WSMsgType.TEXT:
+                        continue  # web đã no-op TTS phía xiaozhi; bỏ binary/tts
+                    try:
+                        d = json.loads(msg.data)
+                    except ValueError:
+                        continue
+                    t = d.get("type")
+                    if t == "llm_delta":
+                        piece = d.get("text") or ""
+                        if piece:
+                            if t_delta is None:
+                                t_delta = time.monotonic()
+                            parts.append(piece)
+                            await on_delta(piece)
+                            for s in splitter.push(piece):
+                                tts_q.put_nowait(s)
+                    elif t == "llm_done":
+                        llm_done = True
+                    elif t == "llm" and d.get("emotion"):
+                        emotion = d["emotion"]
+                    elif t == "stt":
+                        # ASR-end echo — text-inject path gần như tức thì → asr→delta ≈ LLM TTFT
+                        t_stt = time.monotonic()
+                for s in splitter.flush():
+                    tts_q.put_nowait(s)
+                tts_q.put_nowait(None)
+                await tts_task
+            finally:
+                if not tts_task.done():
+                    tts_task.cancel()
+            reply = "".join(parts) or FALLBACK_REPLY
+
+            def _ms(a, b):
+                return "-" if a is None or b is None else f"{int((b - a) * 1000)}ms"
+            log.info("turn conv=%s asr→delta=%s audio_first=%s chunks=%d",
+                     self.conv_id, _ms(t_stt, t_delta), _ms(t_delta, t_audio), chunks)
             return reply, emotion
 
 
@@ -135,20 +282,25 @@ async def chat_stream(request: web.Request) -> web.StreamResponse:
     )
     await resp.prepare(request)
 
+    emit_lock = asyncio.Lock()
+
     async def emit(obj):
-        # aiohttp 3.14: StreamResponse.write là coroutine
-        await resp.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
+        # aiohttp 3.14: StreamResponse.write là coroutine; lock giữ dòng NDJSON không xen nhau
+        async with emit_lock:
+            await resp.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
 
     state = {"started": False, "text": ""}
 
-    async def on_delta(sentence):
-        prefix = " " if state["text"] else ""
+    async def on_delta(piece):
         state["started"] = True
-        state["text"] += prefix + sentence
-        await emit({"type": "delta", "text": prefix + sentence})
+        state["text"] += piece
+        await emit({"type": "delta", "text": piece})
+
+    async def on_chunk(b64, mime):
+        await emit({"type": "audio_chunk", "mime": mime, "data": b64})
 
     try:
-        reply, emotion = await worker.run_turn(text, on_delta=on_delta)
+        reply, emotion = await worker.run_turn(text, on_delta=on_delta, on_chunk=on_chunk)
         await emit(
             {
                 "type": "done",

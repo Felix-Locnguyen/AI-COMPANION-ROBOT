@@ -44,7 +44,7 @@ def get_settings(db: Session, conversation_id: int) -> SettingsOut:
                        model_id=conversation.settings.model_id)
 
 
-def set_model(db: Session, conversation_id: int, model_id: int) -> SettingsOut:
+def set_model(db: Session, conversation_id: int | str, model_id: int) -> SettingsOut:
     """Ghi não active TOÀN CỘC (users.active_model_id) — nguồn duy nhất cho gateway /v1.
 
     conversation_id trong route chỉ để tương thích URL; không tra conversation nữa

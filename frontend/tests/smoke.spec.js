@@ -67,11 +67,30 @@ test.describe('Cube-Bot frontend smoke', () => {
       { timeout: 240_000 },
     );
 
+    // GĐ9 — SOFT audio assert: TTS local stream audio_chunk; thiếu chỉ annotation
+    let audioSeen = false;
+    page.on('response', async (res) => {
+      if (res.url().includes('/api/chat/stream')) {
+        try {
+          const body = await res.text();
+          if (body.includes('"type":"audio_chunk"') || body.includes('"type":"audio"')) audioSeen = true;
+        } catch { /* body không đọc được → bỏ qua */ }
+      }
+    });
+
     await page.fill('#chat-input', 'Chào robot, kiểm tra smoke test!');
     await page.click('#btn-action');
 
     const lastMsg = page.locator('#chat-messages > div').last();
     await expect(lastMsg).toContainText('AI Cube', { timeout: 240_000 });
+
+    if (!audioSeen) {
+      test.info().annotations.push({
+        type: 'audio',
+        description: 'lượt này không có event audio (EdgeTTS flaky?) — soft, không fail',
+      });
+      console.log('[smoke] soft: không thấy audio event trong lượt này');
+    }
 
     const patch = await patchPromise;
     expect(patch.postDataJSON().model_id).toBeGreaterThan(0);

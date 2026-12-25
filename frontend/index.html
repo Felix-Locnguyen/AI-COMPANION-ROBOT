@@ -193,6 +193,8 @@
 
         <!-- Text Input: ChatGPT-style pill bar (idea.md) -->
         <form id="chat-form" class="space-y-2.5">
+        <!-- GĐ6 Plan C: chip hàng chờ — ẩn khi queue rỗng -->
+        <div id="queue-chip" class="hidden w-full text-center font-mono text-[11px] px-3 py-1 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20"></div>
         <div
           id="chat-pill-bar"
           class="w-full bg-slateLab-950 border border-slateLab-700 focus-within:border-sky-400 rounded-[28px] p-1.5 sm:p-2 flex items-end gap-1.5 sm:gap-2 shadow-lg transition-all"
@@ -242,8 +244,15 @@
             class="flex-1 bg-transparent text-zinc-100 placeholder-zinc-500 text-sm leading-6 py-1.5 px-1 resize-none focus:outline-none max-h-36 overflow-y-auto"
           ></textarea>
 
-          <!-- Right cluster: Think · Gửi -->
+          <!-- Right cluster: Mute · Think · Gửi -->
           <div class="flex items-center gap-1 sm:gap-1.5 pb-0.5 pr-0.5 shrink-0">
+            <!-- GĐ6 Plan B: bật/tắt giọng trả lời -->
+            <button
+              id="btn-mute"
+              type="button"
+              title="Bật/tắt giọng trả lời"
+              class="h-9 w-9 rounded-full flex items-center justify-center text-sm bg-white/5 hover:bg-white/10 border border-slateLab-700 transition-all"
+            >🔊</button>
             <!-- Think (chưa phát triển) -->
             <div class="relative group">
               <button

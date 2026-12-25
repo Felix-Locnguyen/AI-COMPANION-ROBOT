@@ -58,7 +58,7 @@ Kiểm tra sống:
 | `selected_module.Intent` | **`function_call`** (GĐ3) | trước là `nointent` — giờ bật cho tool `mika_control`; few-shot đã patch VN (§5.3, §5.5) |
 | `TTS.EdgeTTS.language` | **`Tiếng Việt`** | `{{language}}` trong template mặc định `中文` → model reply Trung (§5.6) |
 | `tool_call_timeout` | **`45`** | phải > `MIKA_WAIT_S=35` của mcp_server, nếu không tool bị cắt giữa chừng |
-| `prompt` | dòng 1: quy tắc tiếng Việt + persona 小智 (Trung) | persona nói tiếng Việt khi user nói tiếng Việt |
+| `prompt` | dòng 1: quy tắc tiếng Việt + persona 小智 (Trung) | **GĐ8 (2026-12-25):** viết lại — trợ lý AI nghiêm túc/lịch sự/chính xác, không tên, không backstory (bỏ 小智/Đài Loan/meme) |
 
 **Key:** chỉ nằm trong `.config.yaml` và `backend/.env` — cả hai đều gitignore. Không paste key vào chat/commit.
 

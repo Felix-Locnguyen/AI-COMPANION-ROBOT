@@ -21,6 +21,77 @@ let conversationId = null;   // null → tin kế tiếp tạo phiên mới
 let selectedModelId = null;  // giá trị select ('' = mặc định server → null)
 let appliedModelId = null;   // model đã PATCH vào conversation hiện tại
 
+// GĐ6 Plan C — hàng chờ FIFO (một funnel: Enter/Send/quick-prompt đều qua handleChatSubmit)
+let busy = false;
+let queue = [];                 // [{text, inputSource}]
+const QUEUE_CAP = 5;
+const queueChipEl = document.getElementById('queue-chip');
+
+// GĐ9 — hàng đợi audio stream (nhiều chunk/câu) + mute (localStorage)
+let currentAudio = null;
+let audioQueue = [];        // [objectURL] chờ phát tuần tự
+let audioPlaying = false;
+let audioTurn = 0;          // tăng mỗi lần stop → vô hiệu queue cũ
+let muted = localStorage.getItem('cube_audio_muted') === '1';
+
+/** Dừng audio lượt trước (C3 — 2 giọng không chồng nhau). */
+function stopSpeaking() {
+  audioTurn++;
+  audioQueue = [];
+  audioPlaying = false;
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+}
+
+function audioChunkUrl(b64, mime) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  // shortcut: không revoke objectURL để nút 🔁 phát lại lượt cũ; vài trăm KB/lượt
+  return URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/mpeg' }));
+}
+
+/** Phát lần lượt từng chunk đã nhận; hết queue mới nhả biểu cảm sau nói. */
+async function drainAudioQueue(gen, getPostExpr) {
+  if (audioPlaying) return;
+  audioPlaying = true;
+  let started = false;
+  while (audioQueue.length && gen === audioTurn) {
+    if (!started) {
+      started = true;
+      triggerSpeakingMode(600000, getPostExpr());  // hết queue sẽ trả đúng biểu cảm
+    }
+    const url = audioQueue.shift();
+    await new Promise((resolve) => {
+      const a = new Audio(url);
+      currentAudio = a;
+      const done = () => {
+        if (currentAudio === a) currentAudio = null;
+        resolve();
+      };
+      a.onended = done;
+      a.onerror = done;
+      a.play().catch(() => {
+        showToast('Trình duyệt chặn tự phát âm thanh — bấm Send để unlock', 'info');
+        done();
+      });
+    });
+  }
+  if (gen === audioTurn) {
+    audioPlaying = false;
+    currentAudio = null;
+    if (started) setRobotExpression(getPostExpr());
+  }
+}
+
+function updateQueueChip() {
+  const n = queue.length;
+  queueChipEl.classList.toggle('hidden', n === 0);
+  if (n > 0) queueChipEl.textContent = `⏳ ${n} tin đang chờ gửi`;
+}
+
 function clearChatHistory() {
   conversationId = null;
   appliedModelId = null;     // selectedModelId giữ nguyên → áp cho phiên kế tiếp
@@ -106,6 +177,7 @@ function resetInput() {
 
 /** Một lượt chat. Trả data hoặc null khi lỗi. */
 async function runChatTurn(text, inputSource = 'text', appendUser = true) {
+  stopSpeaking();                          // C3 — dừng giọng lượt trước (kể cả lượt từ queue)
   if (appendUser) appendMessage('user', text);
   appendTypingIndicator();
 
@@ -125,10 +197,24 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
     bubbleHandle.setText(streamed);
   };
 
+  // GĐ9: audio stream từng câu — phát ngay chunk đầu, phát hết cả câu
+  const turnAudioUrls = [];
+  let postExpr = 'idle';
+  const audioGen = audioTurn;
+  const onAudio = (b64, mime) => {
+    const url = audioChunkUrl(b64, mime);
+    turnAudioUrls.push(url);
+    if (!muted) {
+      audioQueue.push(url);
+      drainAudioQueue(audioGen, () => postExpr);
+    }
+  };
+
   let data;
   try {
-    data = await sendChatMessageStream(text, conversationId, inputSource, onDelta);
+    data = await sendChatMessageStream(text, conversationId, inputSource, onDelta, onAudio);
   } catch (err) {
+    stopSpeaking();
     removeTypingIndicator();
     if (bubbleHandle) bubbleHandle.finalize({ text: streamed });   // giữ partial đã hiện
     setRobotExpression('idle');
@@ -143,16 +229,19 @@ async function runChatTurn(text, inputSource = 'text', appendUser = true) {
   applyModelToConversation();          // áp model đã chọn trước đó (pending)
 
   const replyText = data.reply || 'Đã nhận phản hồi.';
-  const postExpr = data.postExpression || 'idle';
+  postExpr = data.postExpression || 'idle';
 
-  // Estimate natural speaking duration based on reply length (2.2s - 5.5s)
-  const speakDuration = Math.min(5500, Math.max(2200, replyText.length * 42));
-  triggerSpeakingMode(speakDuration, postExpr);
+  // Có audio stream → drainAudioQueue đang/sẽ tự trả biểu cảm khi hết tiếng;
+  // không audio → ước lượng cũ
+  if (turnAudioUrls.length === 0) {
+    const speakDuration = Math.min(5500, Math.max(2200, replyText.length * 42));
+    if (!muted) triggerSpeakingMode(speakDuration, postExpr);
+  }
 
   const badgeText = '[MÀN HÌNH: đang_nói (miệng_mở_đóng)]';
   const extras = { sources: data.sources, openUrl: data.openUrl };
   if (bubbleHandle) {
-    bubbleHandle.finalize({ text: replyText, badgeText, extras });
+    bubbleHandle.finalize({ text: replyText, badgeText, extras, audioUrls: turnAudioUrls });
   } else {
     appendMessage('robot', replyText, badgeText, extras);
   }
@@ -163,18 +252,41 @@ async function handleChatSubmit(e) {
   e.preventDefault();
   const text = chatInputEl.value.trim();
 
+  // GĐ6 Plan C — không disable ô nhập nữa; vào hàng chờ FIFO (cap 5)
+  const pending = queue.length + (busy ? 1 : 0);
+  if (text && pending >= QUEUE_CAP) {
+    // đầy → KHÔNG resetInput → chữ/tệp đang gõ không mất
+    showToast(`Hàng chờ đầy (${QUEUE_CAP} tin) — chờ mình trả lời xong rồi gửi tiếp nhé`, 'info');
+    return;
+  }
+
   // Tệp đính kèm KHÔNG được gửi (locked decision) — chỉ strip preview, text mới đi API
   if (hasAttachment()) clearAttachment();
   if (!text) return;
 
   resetInput();
-  chatInputEl.disabled = true;
-  actionBtnEl.disabled = true;
-  const data = await runChatTurn(text, 'text');
-  chatInputEl.disabled = false;
-  actionBtnEl.disabled = false;
-
+  appendMessage('user', text);            // bubble hiện NGAY lúc enqueue
+  queue.push({ text, inputSource: 'text' });
+  updateQueueChip();
   chatInputEl.focus();
+  processQueue();
+}
+
+async function processQueue() {
+  if (busy) return;
+  busy = true;
+  while (queue.length) {
+    const item = queue.shift();
+    updateQueueChip();
+    try {
+      // appendUser=false — bubble user đã hiện lúc enqueue; lỗi 1 lượt → vẫn chuyển lượt sau
+      await runChatTurn(item.text, item.inputSource, false);
+    } catch (err) {
+      console.error('lượt trong queue lỗi — bỏ qua, chạy lượt sau', err);
+    }
+  }
+  busy = false;
+  updateQueueChip();
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +307,19 @@ actionBtnEl.addEventListener('click', handleActionButtonClick);
 document.getElementById('btn-think').addEventListener('click', () => {
   showToast('Tính năng điều chỉnh mức độ tư duy (Think) đang được phát triển.', 'info');
 });
+
+// GĐ6 Plan B — nút mute giọng trả lời (localStorage, mặc định bật)
+const muteBtn = document.getElementById('btn-mute');
+function renderMute() {
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+}
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  localStorage.setItem('cube_audio_muted', muted ? '1' : '0');
+  if (muted) stopSpeaking();
+  renderMute();
+});
+renderMute();
 actionBtnEl.dataset.mode = 'send';
 updateActionButtonState();
 

@@ -1,3 +1,5 @@
+    import { setRobotExpression } from '../oled/expressionController.js';
+
     export const chatMessagesEl = document.getElementById('chat-messages');
     export const chatInputEl = document.getElementById('chat-input');
     export const chatFormEl = document.getElementById('chat-form');
@@ -91,10 +93,30 @@
           bubble.textContent = text;
           _scrollBottom();
         },
-        /** Hoàn tất: text cuối (authoritative) + badge/sources/openUrl nếu có. */
-        finalize({ text = null, badgeText = null, extras = null } = {}) {
+        /** Hoàn tất: text cuối (authoritative) + badge/sources/openUrl + 🔁 nếu có audio. */
+        finalize({ text = null, badgeText = null, extras = null, audioUrls = [] } = {}) {
           if (text !== null) bubble.textContent = text;
           appendExtras(wrapper, extras, badgeText);
+          if (audioUrls && audioUrls.length > 0) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = '🔁';
+            btn.title = 'Phát lại giọng nói';
+            btn.className = 'mt-1.5 px-2 py-0.5 rounded font-mono text-[10px] bg-slateLab-800 hover:bg-slateLab-700 text-zinc-300 border border-slateLab-700';
+            btn.addEventListener('click', async () => {
+              setRobotExpression('speaking');
+              for (const url of audioUrls) {
+                await new Promise((resolve) => {
+                  const a = new Audio(url);
+                  a.onended = resolve;
+                  a.onerror = resolve;
+                  a.play().catch(resolve);
+                });
+              }
+              setRobotExpression('idle');
+            });
+            wrapper.appendChild(btn);
+          }
           _scrollBottom();
         },
       };

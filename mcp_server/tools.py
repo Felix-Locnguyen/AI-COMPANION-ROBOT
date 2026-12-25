@@ -47,7 +47,9 @@ MIKA_CONTROL_DESCRIPTION = (
     "mở app, đọc thông tin trên máy (phiên bản, cài đặt…), thao tác theo yêu cầu. "
     "Dùng KHI NGƯỜI DÙNG YÊU CẦU việc trên ĐIỆN THOẠI (mở app, kiểm tra gì đó trên máy). "
     "KHÔNG dùng cho hỏi đáp thông thường — nếu chỉ cần trả lời kiến thức thì trả lời thẳng. "
-    "Trả về JSON: {ok, status, result|note}."
+    "Tool chờ Mika làm xong rồi trả JSON {ok, status, reply, turns}. "
+    "Hãy TÓM TẮT NGẮN GỌN, rõ ràng bằng tiếng Việt dựa trên reply/turns cho người dùng; "
+    "KHÔNG đọc nguyên văn JSON hay ký hiệu Markdown."
 )
 
 
@@ -81,8 +83,28 @@ async def mika_control(goal: str) -> str:
 
     status = str(data.get("status") or "")
     if status == "done":
-        return json.dumps({"ok": True, "status": "done", "result": data},
-                          ensure_ascii=False)
+        # GĐ8 P2: trả đầu ra hội thoại Mika gọn cho LLM tự tóm tắt
+        reply = str(data.get("answer") or "").strip()
+        conv_id = data.get("conversation")
+        turns = []
+        if conv_id:
+            try:
+                conv = await client.conversation(str(conv_id))
+                # shortcut: chỉ giữ 5 turn cuối / outcome 1200 ký tự để đỡ token;
+                # nâng nếu user cần xem lại toàn bộ lịch sử hội thoại Mika
+                for t in (conv.get("turns") or [])[-5:]:
+                    turns.append({
+                        "user_text": str(t.get("user_text") or "")[:300],
+                        "outcome": str(t.get("outcome") or "")[:1200],
+                    })
+            except MikaError:
+                pass
+        if not reply and turns:
+            reply = turns[-1]["outcome"]
+        return json.dumps({
+            "ok": True, "status": "done", "task_id": task_id,
+            "reply": reply or "Mika đã xong.", "turns": turns,
+        }, ensure_ascii=False)
     return json.dumps({
         "ok": False, "status": status,
         "reason": data.get("reason") or data.get("error") or "chưa xong",

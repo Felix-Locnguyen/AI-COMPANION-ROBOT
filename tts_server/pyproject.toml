@@ -1,0 +1,11 @@
+[project]
+name = "tts-server"
+version = "0.1.0"
+description = "Local Vietnamese TTS (Piper ONNX) cho web chat — stream từng câu, không phụ thuộc mạng"
+requires-python = ">=3.10"
+dependencies = [
+    "piper-tts>=1.9",
+]
+
+[tool.uv]
+package = false

@@ -59,6 +59,20 @@ ASR_UNAVAILABLE_NOTICE = "语音识别暂不可用，请查看服务端日志"
 auto_import_modules("plugins_func.functions")
 
 
+def _bridge_send(conn, payload: dict) -> None:
+    """GĐ8 P1b: gửi WS event phụ cho bridge (text stream không chờ TTS)."""
+    try:
+        ws = getattr(conn, "websocket", None)
+        loop = getattr(conn, "loop", None)
+        if ws is None or loop is None:
+            return
+        asyncio.run_coroutine_threadsafe(
+            ws.send(json.dumps(payload, ensure_ascii=False)), loop
+        )
+    except Exception:
+        pass
+
+
 class TTSException(RuntimeError):
     pass
 
@@ -773,8 +787,8 @@ class ConnectionHandler:
             self._init_report_threads()
             """更新系统提示词"""
             self._init_prompt_enhancement()
-            """注入工具调用few-shot示例（仅function_call模式）"""
-            self._inject_tool_call_fewshot()
+            # GĐ7: few-shot KHÔNG inject ở đây nữa — _initialize (async) chưa xong
+            # → get_functions() rỗng → skip im lặng; chuyển vào chat() sau _fut
 
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"实例化组件失败: {e}")
@@ -828,7 +842,7 @@ class ConnectionHandler:
             role="assistant",
             tool_calls=[{
                 "id": da_tc_id,
-                "function": {"arguments": '{"response": "Được thôi, bạn muốn nghe loại nào? Cổ tích, phiêu lưu hay hài hước? Chọn một cái tôi kể cho~"}', "name": "direct_answer"},
+                "function": {"arguments": '{"response": "Bạn muốn nghe chủ đề nào — lịch sử, khoa học hay đời sống? Mình kể theo chủ đề bạn chọn."}', "name": "direct_answer"},
                 "type": "function", "index": 0,
             }],
             is_temporary=True,
@@ -846,7 +860,7 @@ class ConnectionHandler:
                 role="assistant",
                 tool_calls=[{
                     "id": tc_id,
-                    "function": {"arguments": '{"say_goodbye": "Tạm biệt, hẹn gặp lại~"}', "name": "handle_exit_intent"},
+                    "function": {"arguments": '{"say_goodbye": "Tạm biệt, hẹn gặp lại."}', "name": "handle_exit_intent"},
                     "type": "function", "index": 0,
                 }],
                 is_temporary=True,
@@ -856,10 +870,11 @@ class ConnectionHandler:
                 content="Đã xử lý ý định thoát", is_temporary=True,
             ))
             self.dialogue.put(Message(
-                role="assistant", content="Tạm biệt, hẹn gặp lại~", is_temporary=True,
+                role="assistant", content="Tạm biệt, hẹn gặp lại.", is_temporary=True,
             ))
 
-        self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
+        self._fewshot_done = True
+        self.logger.bind(tag=TAG).info(f"已注入工具调用 few-shot 示例: {sorted(tool_names)}")
 
     def _init_report_threads(self):
         """初始化ASR和TTS上报线程"""
@@ -1256,6 +1271,11 @@ class ConnectionHandler:
                     _fut.result(timeout=10)
                 except Exception as e:
                     self.logger.bind(tag=TAG).warning(f"chờ init tools (MCP) thất bại: {e}")
+            # GĐ7: inject few-shot SAU khi tools sẵn sàng (get_functions() lúc
+            # connection-init còn rỗng → skip im lặng); _fewshot_done chặn
+            # inject lại các turn sau (is_temporary giữ nguyên).
+            if not getattr(self, "_fewshot_done", False):
+                self._inject_tool_call_fewshot()
             functions = list(self.func_handler.get_functions())
             # 仅在第一层调用时注入 direct_answer 虚拟工具
             # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环
@@ -1355,6 +1375,7 @@ class ConnectionHandler:
                                     new_part = self._clean_response_garbage(new_part)
                                     if new_part:
                                         tc["_da_sent"] = safe_end
+                                        _bridge_send(self, {"type": "llm_delta", "text": new_part})
                                         self.tts.tts_text_queue.put(
                                             TTSMessageDTO(
                                                 sentence_id=current_sentence_id,
@@ -1378,6 +1399,7 @@ class ConnectionHandler:
                 if content is not None and len(content) > 0:
                     if not tool_call_flag:
                         response_message.append(content)
+                        _bridge_send(self, {"type": "llm_delta", "text": content})
                         self.tts.tts_text_queue.put(
                             TTSMessageDTO(
                                 sentence_id=current_sentence_id,
@@ -1388,15 +1410,18 @@ class ConnectionHandler:
                         )
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {e}")
+            err_text = get_system_error_response(self.config)
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
                     sentence_type=SentenceType.MIDDLE,
                     content_type=ContentType.TEXT,
-                    content_detail=get_system_error_response(self.config),
+                    content_detail=err_text,
                 )
             )
             if depth == 0:
+                _bridge_send(self, {"type": "llm_delta", "text": err_text})
+                _bridge_send(self, {"type": "llm_done"})
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
@@ -1453,6 +1478,7 @@ class ConnectionHandler:
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
                                 if remaining:
+                                    _bridge_send(self, {"type": "llm_delta", "text": remaining})
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -1468,6 +1494,7 @@ class ConnectionHandler:
 
                     if not real_tool_calls:
                         if depth == 0:
+                            _bridge_send(self, {"type": "llm_done"})
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
                                     sentence_id=current_sentence_id,
@@ -1546,6 +1573,7 @@ class ConnectionHandler:
             self.dialogue.put(Message(role="assistant", content=text_buff))
 
         if depth == 0:
+            _bridge_send(self, {"type": "llm_done"})
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,

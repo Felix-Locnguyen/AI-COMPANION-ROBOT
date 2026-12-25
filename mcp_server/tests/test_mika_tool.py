@@ -36,12 +36,45 @@ def test_run_task_done():
     respx.post(f"{BASE}/api/v1/tasks").mock(
         return_value=httpx.Response(201, json={"task_id": "t1", "status": "running"}))
     respx.post(f"{BASE}/api/v1/tasks/t1/wait").mock(
-        return_value=httpx.Response(200, json={"task_id": "t1", "status": "done",
-                                               "result": {"text": "Android 15"}}))
+        return_value=httpx.Response(200, json={
+            "task_id": "t1", "status": "done", "answer": "Android 15",
+            "conversation": "c1"}))
+    respx.get(f"{BASE}/api/v1/conversations/c1").mock(
+        return_value=httpx.Response(200, json={"turns": [
+            {"index": 0, "user_text": "mở Cài đặt", "outcome": "Android 15"}]}))
 
     out = result_of(mika_control("mở Cài đặt, đọc phiên bản Android"))
     assert out["ok"] is True and out["status"] == "done"
-    assert out["result"]["result"]["text"] == "Android 15"
+    assert out["reply"] == "Android 15"
+    assert out["turns"][0]["outcome"] == "Android 15"
+
+
+@respx.mock
+def test_done_falls_back_to_turns_when_answer_missing():
+    respx.post(f"{BASE}/api/v1/tasks").mock(
+        return_value=httpx.Response(201, json={"task_id": "t2", "status": "running"}))
+    respx.post(f"{BASE}/api/v1/tasks/t2/wait").mock(
+        return_value=httpx.Response(200, json={
+            "task_id": "t2", "status": "done", "conversation": "c2"}))
+    respx.get(f"{BASE}/api/v1/conversations/c2").mock(
+        return_value=httpx.Response(200, json={"turns": [
+            {"index": 0, "user_text": "mở app", "outcome": "đã mở"}]}))
+
+    out = result_of(mika_control("mở app"))
+    assert out["ok"] is True and out["reply"] == "đã mở"
+    assert out["turns"][0]["user_text"] == "mở app"
+
+
+@respx.mock
+def test_done_without_answer_or_turns():
+    respx.post(f"{BASE}/api/v1/tasks").mock(
+        return_value=httpx.Response(201, json={"task_id": "t3", "status": "running"}))
+    respx.post(f"{BASE}/api/v1/tasks/t3/wait").mock(
+        return_value=httpx.Response(200, json={"task_id": "t3", "status": "done"}))
+
+    out = result_of(mika_control("mở app"))
+    assert out["ok"] is True and out["reply"]
+    assert out["turns"] == []
 
 
 # --- T3.5 goal rỗng ----------------------------------------------------------
